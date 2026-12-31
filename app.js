@@ -387,43 +387,6 @@
     observer.observe(bar);
   }
 
-  /* ---------- Petals ----------
-     Used by the intro. */
-  // One petal, 100 long, lying on its side in the middle of a small canvas.
-  function drawPetal([tip, base], blur) {
-    const pen = document.createElement("canvas").getContext("2d");
-    pen.canvas.width = 160;
-    pen.canvas.height = 110;
-    // Blurring by drawing out of view and keeping only the shadow works in every browser.
-    const away = blur ? 400 : 0;
-    if (blur) {
-      pen.shadowColor = `rgb(${tip})`;
-      pen.shadowBlur = blur * 2;
-      pen.shadowOffsetX = away;
-    }
-    pen.translate(30 - away, 55);
-    const shade = pen.createLinearGradient(0, 0, 100, 0);
-    shade.addColorStop(0, `rgb(${base} / 0.75)`);
-    shade.addColorStop(0.55, `rgb(${tip} / 0.9)`);
-    shade.addColorStop(1, `rgb(${tip})`);
-    pen.fillStyle = shade;
-    pen.beginPath();
-    pen.moveTo(0, 4);
-    pen.bezierCurveTo(22, -26, 68, -34, 98, -9);
-    pen.quadraticCurveTo(91, -3, 96, 5); // the small notch at the tip
-    pen.bezierCurveTo(74, 27, 28, 25, 0, 4);
-    pen.fill();
-    if (!blur) {
-      pen.strokeStyle = `rgb(${base} / 0.45)`;
-      pen.lineWidth = 1.6;
-      pen.beginPath();
-      pen.moveTo(6, 3);
-      pen.quadraticCurveTo(45, -9, 82, -3);
-      pen.stroke();
-    }
-    return pen.canvas;
-  }
-
   /* ---------- Background ----------
      Clean black with golden-white sparks that twinkle and sink slowly, and now
      and then a small, far-off firework near the left or right edge. Everything
@@ -584,35 +547,32 @@
   }
 
   /* ---------- Intro ----------
-     A small particle engine. Rockets climb and burst, golden rain falls, sparks
-     gather into the year, then fall away as the title fades in.
+     A line-drawn flower bud waits on pure black. On click it blooms, its petal
+     tips fly off as firework trails, some of those burst into calm willows, and
+     fine sparks gather into the year, then fall away as the title fades in.
      Sparks are drawn onto "ink", a black layer that slowly fades, so everything
-     that moves leaves a trail. Ink is then screened onto the visible canvas
-     together with blurred copies of itself, which makes the glow.
-     Petals drift behind it all, straight on the visible canvas, without trails. */
+     that moves leaves a thin trail. The flower is redrawn fresh every frame. */
   const INTRO_YEAR = "2027";
 
   function createIntro({ onTitle, onDone }) {
     // The show, in seconds from the click.
-    const YEAR_AT = 6.2;
+    const RELEASE = 2.3; // the flower is fully open and lets go
+    const YEAR_AT = 4.3;
     const YEAR_FORMED = YEAR_AT + 1.5;
-    const YEAR_ENDS = YEAR_FORMED + 2.5;
-    const TITLE_AT = YEAR_ENDS + 1.5;
+    const YEAR_ENDS = YEAR_FORMED + 2.7;
+    const TITLE_AT = YEAR_ENDS + 1.4;
     const END = TITLE_AT + 4; // the title takes about 2.7 to settle and shimmer
 
-    const IVORY = "255 240 205", GOLD = "255 196 92", AMBER = "255 146 48";
-    const ICE = "150 214 255", ROSE = "255 128 158", EMERALD = "92 226 164";
-    const EMBER = "214 92 30";
-    const GOLDS = [IVORY, GOLD, GOLD, AMBER];
+    const WHITE = "255 255 255", IVORY = "255 242 214", CHAMPAGNE = "240 208 146";
+    const TONES = [CHAMPAGNE, IVORY, WHITE];
 
     const canvas = $("intro");
     const context = canvas.getContext("2d", { alpha: false });
     const layer = () => document.createElement("canvas").getContext("2d", { alpha: false });
-    const ink = layer(), nearGlow = layer(), farGlow = layer();
+    const ink = layer(), glow = layer();
 
     let width, height, unit; // unit scales speeds and sizes to the screen
-    let sparks = [], letters = [], smoke = [], flashes = [], petals = [];
-    let petalShare = 0; // how many of the petals show, from 0 to 1
+    let sparks = [], letters = [];
     let cues = [], clock = -1; // clock is negative until start()
     let time = 0, wind = 0, fadeDebt = 0;
     let detail = 1, sharpness = 1, frameTime = 1 / 60; // both drop on slow devices
@@ -634,14 +594,13 @@
       trails.getContext("2d").drawImage(ink.canvas, 0, 0);
       // At most 2x, and less on very large screens to keep it smooth.
       const ratio = Math.min(devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.6e6 / (width * height)))) * sharpness;
-      for (const [target, scale] of [[context, 1], [ink, 1], [nearGlow, 1 / 4], [farGlow, 1 / 16]]) {
+      for (const [target, scale] of [[context, 1], [ink, 1], [glow, 1 / 4]]) {
         target.canvas.width = Math.ceil(width * ratio * scale);
         target.canvas.height = Math.ceil(height * ratio * scale);
         target.setTransform(target.canvas.width / width, 0, 0, target.canvas.height / height, 0, 0);
       }
       ink.drawImage(trails, 0, 0, width, height);
       ink.lineCap = "round";
-      if (moved && petals.length) scatterPetals();
       if (moved && letters.length) {
         const spots = sampleYear();
         letters.forEach((letter, i) => Object.assign(letter, spots[i % spots.length]));
@@ -652,84 +611,165 @@
     function spark(x, y, vx, vy, options) {
       const made = {
         x, y, fromX: x, fromY: y, vx, vy, age: 0,
-        life: 1, drag: 1.8, gravity: 110, size: 1.3, color: GOLD, late: AMBER, twinkle: 0.5,
+        life: 1, drag: 1.8, gravity: 110, size: 1.3, color: IVORY, twinkle: 0.12,
         ...options,
       };
       sparks.push(made);
       return made;
     }
 
-    // Sends count sparks out as a sphere. Seen from the front, so many overlap in the middle.
-    function sphere(count, speed, make) {
-      for (let i = 0; i < count; i++) {
-        const depth = random(-1, 1);
-        const angle = random(0, Math.PI * 2);
-        const flat = Math.sqrt(1 - depth * depth) * speed * random(0.9, 1.06) * unit;
-        make(Math.cos(angle) * flat, Math.sin(angle) * flat, angle, i);
-      }
-    }
-
-    function launch(x, y, burst) {
-      const rise = height * (1 - y);
-      const gravity = rise * 1.25, drag = 0.5;
-      // Find the starting speed that runs out right at the target height.
-      let low = 0, high = rise * 6;
-      for (let i = 0; i < 18; i++) {
-        const middle = (low + high) / 2;
-        let speed = middle, climbed = 0;
-        while (speed > 0) {
-          speed -= (gravity + speed * drag) / 60;
-          climbed += speed / 60;
-        }
-        if (climbed < rise) low = middle; else high = middle;
-      }
-      const startX = x + random(-0.05, 0.05);
-      spark(startX * width, height + 4, ((x - startX) * width) / 1.1, -high, {
-        rocket: burst, life: 9, drag, gravity: gravity / unit, size: 2.4, color: IVORY, late: IVORY, twinkle: 0,
-      });
-    }
-
-    function flash(x, y, size, color, strength) {
-      flashes.push({ x, y, size: size * unit, color, strength, age: 0 });
-    }
-
-    // The big round shell: gold heart, colored rim, and satellites that pop at the edge.
-    function shell(x, y, size, colors) {
-      flash(x, y, 330 * size, "255 214 150", 0.5);
-      const turn = random(0, Math.PI * 2);
-      sphere(amount(400 * size), 560 * size, (vx, vy, angle) => {
-        const sector = Math.floor(((angle + turn) / (Math.PI * 2)) * colors.length * 2 + random(-1, 1) + colors.length * 2);
-        spark(x, y, vx, vy, { color: colors[sector % colors.length], late: GOLD, life: random(1.5, 2.6), size: random(1.1, 1.8) });
-      });
-      sphere(amount(190 * size), 300 * size, (vx, vy) =>
-        spark(x, y, vx * random(0.4, 1), vy * random(0.4, 1), { color: pick(GOLDS), life: random(1.2, 2.2) }));
-      const satellites = Math.round(11 * size);
-      for (let i = 0; i < satellites; i++) {
-        const angle = turn + ((i + random(-0.2, 0.2)) / satellites) * Math.PI * 2;
-        const speed = 620 * size * unit;
-        spark(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, { color: IVORY, size: 1.8, life: random(0.6, 1.05), twinkle: 0, pops: true });
-      }
-    }
-
-    function crackle(x, y, count = 26, speed = 170) {
-      flash(x, y, 60, "255 226 180", 0.45);
-      const color = pick([IVORY, GOLD, ICE, ROSE]);
-      sphere(amount(count), speed, (vx, vy) =>
-        spark(x, y, vx * random(0.5, 1), vy * random(0.5, 1), { color, life: random(0.5, 1.25), size: 1.1, drag: 2.6, twinkle: 0.9 }));
-    }
-
-    // Golden rain: slow, heavy sparks that arch over and hang on the way down.
+    // A calm round burst: evenly spread thin strands that open, droop and fade.
     function willow(x, y, size) {
-      flash(x, y, 300 * size, "255 190 100", 0.45);
-      sphere(amount(330 * size), 400 * size, (vx, vy) =>
-        spark(x, y, vx * random(0.55, 1), vy * random(0.55, 1) - 40 * unit, {
-          color: pick(GOLDS), late: pick([GOLD, AMBER]), life: random(2.8, 4.6), size: random(1, 1.7),
-          drag: 1.15, gravity: 105, twinkle: 0.45, sheds: 1.3,
-        }));
+      const count = amount(150 * size), turn = random(0, Math.PI * 2);
+      for (let i = 0; i < count; i++) {
+        const depth = 1 - (2 * i + 1) / count;
+        const angle = turn + i * 2.39996; // golden angle: no gaps, no clumps
+        const speed = Math.sqrt(1 - depth * depth) * 360 * size * unit * random(0.94, 1.04);
+        spark(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed - 25 * unit, {
+          color: TONES[i % 3], life: random(2.2, 3.6), size: random(0.8, 1.2), drag: 1.35, gravity: 62, soft: true,
+        });
+      }
     }
 
-    const ember = (x, y, options) => spark(x, y, random(-12, 12) * unit, random(0, 30) * unit,
-      { color: pick([GOLD, AMBER]), late: EMBER, life: random(0.5, 1.4), size: 0.9, gravity: 70, twinkle: 0.8, ...options });
+    const ember = (x, y) => spark(x, y, random(-10, 10) * unit, random(0, 24) * unit,
+      { color: CHAMPAGNE, life: random(0.5, 1.3), size: 0.8, gravity: 60 });
+
+    /* ----- The flower ----- */
+    const RINGS = [
+      { count: 13, length: 1, width: 0.17, delay: 0 },
+      { count: 10, length: 0.62, width: 0.13, delay: 0.3 },
+    ];
+    // Outer petals whose trail ends in a burst: where (share of the screen) and how big.
+    const BURSTS = new Map([
+      [0, { x: 0.5, y: 0.17, size: 0.8, flight: 1.5 }],
+      [-2, { x: 0.2, y: 0.25, size: 1, flight: 1.1 }], [2, { x: 0.8, y: 0.25, size: 1, flight: 1.1 }],
+      [-4, { x: 0.16, y: 0.7, size: 0.7, flight: 1.9 }], [4, { x: 0.84, y: 0.7, size: 0.7, flight: 1.9 }],
+    ]);
+    const clamp = (value) => Math.min(1, Math.max(0, value));
+    const smooth = (value) => clamp(value) ** 2 * (3 - 2 * clamp(value));
+    const mix = (from, to, share) => from + (to - from) * share;
+
+    // Where the flower stands: a bud above the text, a full bloom mid-screen.
+    function flowerPlace() {
+      const open = smooth(clock / RELEASE);
+      const breath = Math.sin(time * 1.5) * (1 - open);
+      const bud = Math.min(height * 0.25, width * 0.5, 230);
+      return {
+        x: width / 2,
+        y: mix(height / 2 - Math.max(34, height * 0.055), height * 0.46, open),
+        reach: mix(bud, Math.min(width * 0.4, height * 0.33), open) * (1 + 0.018 * breath),
+        light: mix(0.82 + 0.12 * breath, 1, open),
+      };
+    }
+
+    // The middle line of one petal, from its base (0) to its tip (1).
+    // In the bud, petals bulge outwards and meet at the top. As it blooms,
+    // each one swings to its own direction and the tip follows the body.
+    function petalSpine(ring, n, place) {
+      const { count, length, delay } = ring;
+      const middle = (count - 1) / 2;
+      const target = ((n - middle) / count) * Math.PI * 2, side = (n - middle) / middle;
+      const passed = clock - delay;
+      const body = mix(side * 0.62, target, smooth(passed / (RELEASE - 0.55)));
+      const tip = mix(side * 0.2, target, smooth((passed - 0.15) / (RELEASE - 0.5)));
+      const reach = place.reach * length;
+      const bendX = Math.sin(body) * reach * 0.55, bendY = -Math.cos(body) * reach * 0.55;
+      const tipX = Math.sin(tip) * reach, tipY = -Math.cos(tip) * reach;
+      return (t) => {
+        const a = 2 * t * (1 - t), b = t * t;
+        return [place.x + bendX * a + tipX * b, place.y + bendY * a + tipY * b];
+      };
+    }
+
+    function drawFlower() {
+      const gone = smooth((clock - RELEASE) / 0.9); // petals dissolve from the base outwards
+      if (gone >= 1) return;
+      const place = flowerPlace(), POINTS = 22;
+      const open = smooth(clock / RELEASE);
+      const tint = context.createRadialGradient(place.x, place.y, 0, place.x, place.y, place.reach);
+      tint.addColorStop(0, `rgb(${CHAMPAGNE} / 0.25)`);
+      tint.addColorStop(0.5, `rgb(${CHAMPAGNE})`);
+      tint.addColorStop(1, `rgb(${WHITE})`);
+      context.globalCompositeOperation = "lighter";
+      context.lineJoin = context.lineCap = "round";
+      context.strokeStyle = tint;
+      RINGS.forEach((ring, inner) => {
+        const shown = inner ? smooth((clock - 0.4) / 1.1) : 1;
+        if (!shown) return;
+        // The bud is every other petal; the rest appear as it opens.
+        for (const extra of inner ? [0] : [0, 1]) {
+          const lines = new Path2D(), veins = new Path2D();
+          for (let n = extra; n < ring.count; n += inner ? 1 : 2) {
+            const at = petalSpine(ring, n, place);
+            const wide = place.reach * ring.length * ring.width * mix(1.05, 1, open);
+            const left = [], right = [];
+            for (let i = 0; i <= POINTS; i++) {
+              const t = mix(gone, 1, i / POINTS);
+              const [x, y] = at(t), [aheadX, aheadY] = at(t + 0.01);
+              const steep = Math.hypot(aheadX - x, aheadY - y) || 1;
+              const half = wide * Math.sin(Math.PI * t ** 1.25) ** 0.9 || 0; // widest past the middle, pointed tip
+              left.push([x - ((aheadY - y) / steep) * half, y + ((aheadX - x) / steep) * half]);
+              right.push([x + ((aheadY - y) / steep) * half, y - ((aheadX - x) / steep) * half]);
+            }
+            for (const edge of [left, right]) edge.forEach(([x, y], i) => (i ? lines.lineTo(x, y) : lines.moveTo(x, y)));
+            for (let i = 0; i <= 10; i++) veins[i ? "lineTo" : "moveTo"](...at(mix(Math.max(0.12, gone), 0.8, i / 10)));
+          }
+          const light = place.light * shown * (1 - gone) * (extra ? smooth(clock / 0.9) : 1);
+          for (const [path, thickness, strength] of [[lines, 5, 0.07], [lines, 1.1, 0.8], [veins, 0.7, 0.3 * open]]) {
+            context.lineWidth = thickness;
+            context.globalAlpha = light * strength;
+            context.stroke(path);
+          }
+        }
+      });
+      // Tips light up just before they let go.
+      const lit = smooth((clock - RELEASE + 0.8) / 0.8) * (1 - gone);
+      if (lit) {
+        context.fillStyle = `rgb(${WHITE})`;
+        for (const ring of RINGS) {
+          for (let n = 0; n < ring.count; n++) {
+            const [x, y] = petalSpine(ring, n, place)(1);
+            for (const [size, strength] of [[5, 0.12], [1.7, 1]]) {
+              context.globalAlpha = lit * strength;
+              context.beginPath();
+              context.arc(x, y, size, 0, Math.PI * 2);
+              context.fill();
+            }
+          }
+        }
+      }
+    }
+
+    // Sends a trail from a petal tip so that it reaches its goal after "flight" seconds.
+    function trail(x, y, toX, toY, flight, options) {
+      const drag = 1.5, push = drag / (1 - Math.exp(-drag * flight));
+      spark(x, y, (toX - x) * push, (toY - y) * push, { drag, gravity: 0, life: flight, still: true, twinkle: 0, ...options });
+    }
+
+    // Every petal tip becomes a fan of fine trails, mirrored left and right.
+    function releaseFlower() {
+      const place = flowerPlace();
+      RINGS.forEach((ring, inner) => {
+        const middle = (ring.count - 1) / 2;
+        for (let n = 0; n < ring.count; n++) {
+          const [x, y] = petalSpine(ring, n, place)(1);
+          const direction = ((n - middle) / ring.count) * Math.PI * 2;
+          const burst = inner ? null : BURSTS.get(n - middle);
+          if (burst) {
+            trail(x, y, burst.x * width, burst.y * height, burst.flight,
+              { size: 1.7, color: IVORY, steady: true, bursts: burst.size });
+          }
+          for (let i = -3; i <= 3; i++) {
+            if (burst && !i) continue;
+            const angle = direction + i * (inner ? 0.07 : 0.05);
+            const far = (inner ? 0.3 : 0.47) * (1 - 0.09 * Math.abs(i));
+            trail(x, y, width / 2 + Math.sin(angle) * Math.max(width, place.reach * 3.4) * far, place.y - Math.cos(angle) * height * far,
+              (inner ? 1.4 : 1.8) - 0.15 * Math.abs(i),
+              { size: i ? 0.8 : 1.4, color: TONES[(Math.abs(i) + 1) % 3], gravity: 14 });
+          }
+        }
+      });
+    }
 
     /* ----- The year ----- */
     // Draws the year out of sight and returns an even spread of points inside it.
@@ -759,15 +799,15 @@
       return spots;
     }
 
-    // Each spark falls in with the rain, then a spring catches it at its place.
+    // Each spark drifts out from the middle, then a spring catches it at its place.
     function igniteYear() {
       letters = sampleYear().map(({ homeX, homeY }) => ({
         homeX, homeY,
-        x: homeX + random(-50, 50) * unit, y: homeY - random(60, 330) * unit,
-        vx: 0, vy: random(60, 130) * unit,
+        x: mix(width / 2, homeX, random(0.35, 0.8)), y: mix(height * 0.46, homeY, random(0.2, 0.8)),
+        vx: 0, vy: 0,
         wait: random(0, 0.75), age: 0, phase: random(0, 6.3), pace: random(3, 9),
         drop: random(0, 0.6), life: random(0.7, 1.7),
-        color: pick([IVORY, GOLD, GOLD, GOLD, AMBER]), size: random(0.8, 1.5) * Math.max(0.8, unit),
+        color: pick([CHAMPAGNE, CHAMPAGNE, IVORY, WHITE]), size: random(0.8, 1.5) * Math.max(0.8, unit),
       }));
     }
 
@@ -792,86 +832,19 @@
         letter.y += letter.vy * dt;
       }
       letters = letters.filter((letter) => letter.life > 0);
-      // Loose embers keep raining off the digits.
+      // A few loose embers fall off the digits.
       if (letters.length && falling < 0) {
-        for (let n = 90 * detail * dt; n > Math.random(); n--) {
+        for (let n = 30 * detail * dt; n > Math.random(); n--) {
           const { x, y, wait } = pick(letters);
           if (wait <= 0) ember(x, y);
         }
       }
     }
 
-    /* ----- Petals ----- */
-    // Far petals are small and hazy, middle ones crisp, near ones large and out of focus.
-    const DEPTHS = [
-      { share: 0.45, size: [13, 20], blur: 5, alpha: 0.4, speed: 0.6 },
-      { share: 0.43, size: [22, 36], blur: 0, alpha: 0.8, speed: 1 },
-      { share: 0.12, size: [58, 92], blur: 11, alpha: 0.26, speed: 1.6 },
-    ];
-    const PETAL_COLORS = [["246 230 204", "206 164 126"], ["244 172 184", "186 92 114"], ["240 204 146", "186 128 66"]]; // tip, base
-    const petalArt = DEPTHS.map(({ blur }) => PETAL_COLORS.map((colors) => drawPetal(colors, blur)));
-
-    // Made once and reused: a petal that leaves the screen comes back in at the top or left.
-    function scatterPetals() {
-      const count = Math.round(Math.min(76, Math.max(30, (width * height) / 13000)));
-      petals = DEPTHS.flatMap(({ share, size, speed }, depth) => {
-        const many = Math.round(count * share);
-        return Array.from({ length: many }, (_, i) => ({
-          depth, speed, art: pick(petalArt[depth]), rank: (i + 0.5) / many, shown: 0,
-          size: random(...size) * Math.max(0.8, unit),
-          x: random(-0.05, 1.05) * width, y: random(-0.05, 1.05) * height,
-          vx: 0, vy: 0, turn: random(0, 6.3), spin: random(-0.5, 0.5),
-          tilt: random(0, 6.3), tumble: random(0.5, 1.3), phase: random(0, 6.3), pace: random(0.6, 1.2),
-        }));
-      });
-    }
-
-    function stepPetals(dt) {
-      // A light drift, fuller around the year, then sparse behind the title.
-      const goal = clock < YEAR_AT - 0.8 ? 0.5 : clock < YEAR_ENDS ? 1 : 0.4;
-      petalShare += (goal * detail - petalShare) * 0.9 * dt;
-      for (const petal of petals) {
-        const sway = Math.sin(time * petal.pace + petal.phase);
-        // Air drag pulls the petal towards the speed of the breeze around it.
-        petal.vx += ((34 * unit + wind * 0.8 + sway * 26 * unit) * petal.speed - petal.vx) * 1.1 * dt;
-        petal.vy += ((30 - 12 * Math.abs(sway)) * unit * petal.speed - petal.vy) * 1.1 * dt;
-        petal.x += petal.vx * dt;
-        petal.y += petal.vy * dt;
-        petal.turn += (petal.spin + sway * 0.5) * dt;
-        petal.tilt += petal.tumble * dt;
-        petal.shown += ((petal.rank < petalShare ? 1 : 0) - petal.shown) * 1.3 * dt;
-        const edge = petal.size;
-        if (petal.x > width + edge || petal.y > height + edge) {
-          if (Math.random() * (width + height) < width) {
-            petal.x = random(-0.1, 0.95) * width;
-            petal.y = -edge;
-          } else {
-            petal.x = -edge;
-            petal.y = random(0, 0.9) * height;
-          }
-        }
-      }
-    }
-
-    function drawPetals() {
-      for (const { depth, art, size, x, y, turn, tilt, shown } of petals) {
-        if (shown < 0.02) continue;
-        const face = Math.cos(tilt); // turning over, seen edge-on near 0
-        const scale = size / 100;
-        context.save();
-        context.globalAlpha = DEPTHS[depth].alpha * shown * (0.6 + 0.4 * Math.abs(face));
-        context.translate(x, y);
-        context.rotate(turn);
-        context.scale(scale, scale * (Math.sign(face) || 1) * Math.max(0.22, Math.abs(face)));
-        context.drawImage(art, -80, -55);
-        context.restore();
-      }
-    }
-
     /* ----- Simulation ----- */
     function step(dt) {
       time += dt;
-      wind = (Math.sin(time * 0.45) * 16 + Math.sin(time * 1.25) * 9) * unit;
+      wind = (Math.sin(time * 0.45) * 7 + Math.sin(time * 1.25) * 4) * unit;
       if (clock >= 0) {
         clock += dt;
         while (cues.length && clock >= cues[0][0]) cues.shift()[1]();
@@ -882,52 +855,21 @@
       for (const p of current) {
         p.age += dt;
         const slow = Math.exp(-p.drag * dt);
-        p.vx = p.vx * slow + (p.rocket ? 0 : wind * p.drag * dt);
+        p.vx = p.vx * slow + (p.still ? 0 : wind * p.drag * dt);
         p.vy = p.vy * slow + p.gravity * unit * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        if (p.rocket) {
-          for (let i = 0; i < 3; i++) {
-            if (Math.random() < 60 * dt * detail) {
-              spark(p.x, p.y, random(-26, 26) * unit, random(20, 120) * unit - p.vy * 0.05,
-                { color: pick(GOLDS), late: EMBER, life: random(0.3, 1), size: 1, gravity: 90, twinkle: 0.8 });
-            }
-          }
-          if (Math.random() < 40 * dt) smoke.push({ x: p.x, y: p.y, age: 0, life: random(1.2, 2.2), size: random(8, 15) * unit });
-          if (p.vy > -25 * unit) {
-            p.rocket(p.x, p.y);
-            continue;
-          }
-        } else if (p.age > p.life) {
-          if (p.pops) crackle(p.x, p.y);
+        if (p.age > p.life) {
+          if (p.bursts) willow(p.x, p.y, p.bursts);
           continue;
         }
-        if (p.sheds && p.age > 0.7 && Math.random() < p.sheds * dt) ember(p.x, p.y, { life: random(0.3, 0.8) });
         if (p.y < height + 20) alive.push(p);
       }
       sparks = alive.concat(sparks);
       stepLetters(dt);
-      if (clock >= 0) stepPetals(dt);
-      for (const puff of smoke) {
-        puff.age += dt;
-        puff.x += wind * 0.8 * dt;
-        puff.size += 14 * unit * dt;
-      }
-      smoke = smoke.filter((puff) => puff.age < puff.life);
-      for (const light of flashes) light.age += dt;
-      flashes = flashes.filter((light) => light.age < 0.45);
     }
 
     /* ----- Drawing ----- */
-    function halo(x, y, size, color, alpha) {
-      const gradient = context.createRadialGradient(x, y, 0, x, y, size);
-      gradient.addColorStop(0, `rgb(${color} / ${alpha})`);
-      gradient.addColorStop(0.35, `rgb(${color} / ${alpha * 0.28})`);
-      gradient.addColorStop(1, `rgb(${color} / 0)`);
-      context.fillStyle = gradient;
-      context.fillRect(x - size, y - size, size * 2, size * 2);
-    }
-
     function draw(dt) {
       // Fade the trails. The small subtraction clears what rounding would leave behind.
       ink.globalAlpha = 1;
@@ -948,10 +890,11 @@
       ink.globalCompositeOperation = "screen";
       for (const p of sparks) {
         const left = 1 - p.age / p.life;
-        let alpha = Math.min(1, left * 1.7);
+        let alpha = p.steady ? 1 : Math.min(1, left * 1.7);
+        if (p.soft) alpha *= Math.min(1, 0.06 + p.age * 1.8); // keeps the heart of a burst from glaring
         if (left < 0.7 && Math.random() < p.twinkle) alpha *= Math.random() < 0.25 ? 1.6 : 0.3;
         ink.globalAlpha = Math.min(1, alpha);
-        ink.strokeStyle = `rgb(${left > 0.5 ? p.color : p.late})`;
+        ink.strokeStyle = `rgb(${p.color})`;
         ink.lineWidth = p.size * Math.max(0.75, unit);
         ink.beginPath();
         ink.moveTo(p.fromX, p.fromY);
@@ -967,28 +910,23 @@
         const shimmer = 0.62 + 0.38 * Math.sin(time * letter.pace + letter.phase);
         const glint = Math.random() < 0.012;
         ink.globalAlpha = Math.min(1, letter.age * 2.5) * Math.min(1, letter.life * 1.4) * (glint ? 1 : shimmer);
-        ink.fillStyle = `rgb(${glint ? "255 252 240" : letter.color})`;
+        ink.fillStyle = `rgb(${glint ? WHITE : letter.color})`;
         const size = letter.size * (glint ? 2.2 : 1.25);
         ink.fillRect(letter.x - size / 2, letter.y - size / 2, size, size);
       }
 
       context.globalCompositeOperation = "source-over";
       context.globalAlpha = 1;
-      context.fillStyle = "#050505";
+      context.fillStyle = "#000";
       context.fillRect(0, 0, width, height);
-      if (clock >= 0) drawPetals();
-      context.globalCompositeOperation = "screen";
-      if (clock >= 0) {
-        for (const { x, y, age, life, size } of smoke) halo(x, y, size, "150 140 135", 0.09 * (1 - age / life));
-        for (const { x, y, age, size, color, strength } of flashes) halo(x, y, size, color, strength * (1 - age / 0.45) ** 2);
-        nearGlow.drawImage(ink.canvas, 0, 0, width, height);
-        farGlow.drawImage(nearGlow.canvas, 0, 0, width, height);
+      if (clock >= RELEASE) {
+        context.globalCompositeOperation = "lighter";
+        glow.drawImage(ink.canvas, 0, 0, width, height);
         context.drawImage(ink.canvas, 0, 0, width, height);
-        context.globalAlpha = 0.55;
-        context.drawImage(nearGlow.canvas, 0, 0, width, height);
-        context.globalAlpha = 0.75;
-        context.drawImage(farGlow.canvas, 0, 0, width, height);
+        context.globalAlpha = 0.35; // a tight glow around the lines, no haze
+        context.drawImage(glow.canvas, 0, 0, width, height);
       }
+      drawFlower();
     }
 
     function animate(now) {
@@ -1028,20 +966,9 @@
     return {
       start() {
         clock = 0;
-        scatterPetals();
-        const around = (x, y, count) => () => crackle(width * x, height * y, count, 210);
         cues = [
-          [0, () => launch(0.5, 0.33, (x, y) => shell(x, y, 1, [ICE, ROSE, AMBER, EMERALD]))],
-          [1.35, () => launch(0.24, 0.3, (x, y) => shell(x, y, 0.6, [ROSE, AMBER]))],
-          [1.75, () => launch(0.77, 0.26, (x, y) => shell(x, y, 0.66, [ICE, EMERALD]))],
-          [2.9, () => launch(0.5, 0.31, (x, y) => willow(x, y, 1.1))],
-          [3.4, () => launch(0.2, 0.26, (x, y) => willow(x, y, 0.75))],
-          [3.6, () => launch(0.8, 0.24, (x, y) => willow(x, y, 0.75))],
+          [RELEASE, releaseFlower],
           [YEAR_AT, igniteYear],
-          [YEAR_FORMED - 0.2, around(0.16, 0.2, 34)],
-          [YEAR_FORMED + 0.5, around(0.85, 0.24, 34)],
-          [YEAR_FORMED + 1.1, around(0.3, 0.76, 26)],
-          [YEAR_FORMED + 1.7, around(0.72, 0.15, 30)],
           [TITLE_AT, onTitle],
           [END, onDone],
         ];
@@ -1057,7 +984,7 @@
 
   /* ---------- Title reveal ----------
      Letters flicker through random glyphs, then lock in from left to right.
-     style.css does the rest: .named pulls the title into focus, .locked sends
+     style.css does the rest: .named settles the title into place, .locked-in sends
      the shimmer across. Joined scripts such as Arabic skip the flicker, since
      single letters would break their shapes. */
   function revealTitle(overlay, title) {
