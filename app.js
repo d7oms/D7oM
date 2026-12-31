@@ -547,14 +547,19 @@
   }
 
   /* ---------- Intro ----------
-     A small particle engine. Rockets climb and burst, golden rain falls, sparks
-     gather into the year, then fall away as the title fades in.
+     Staged on pure black: loose characters dissolve into stems, buds open into a
+     sunflower bouquet beside a sun, and on click every sunflower fires a rocket.
+     Then the bouquet scatters and gathers into the year, which falls away as the
+     title fades in. A small camera zooms and drifts around it all.
      Sparks are drawn onto "ink", a black layer that slowly fades, so everything
-     that moves leaves a trail. A small copy of ink, added on top, is their glow. */
+     that moves leaves a trail. A small copy of ink, added on top, is their glow.
+     The numbers on screen are read from this state on every frame. */
   const INTRO_YEAR = "2027";
 
   function createIntro({ onTitle, onDone }) {
     // The show, in seconds from the click.
+    const SCATTER_AT = 5.6; // the bouquet comes apart, flower by flower
+    const SCATTER_TIME = 1.7;
     const YEAR_AT = 6.2;
     const YEAR_FORMED = YEAR_AT + 1.5;
     const YEAR_ENDS = YEAR_FORMED + 2.5;
@@ -566,6 +571,9 @@
     const EMBER = "214 92 30";
     const GOLDS = [IVORY, GOLD, GOLD, AMBER];
 
+    const EYE = 0.43; // the height the camera looks at, as a share of the screen
+    const MARGIN = 0.14; // fireworks continue this far past the edges, for when the camera backs off
+
     const canvas = $("intro");
     const context = canvas.getContext("2d", { alpha: false });
     const layer = () => document.createElement("canvas").getContext("2d", { alpha: false });
@@ -574,13 +582,16 @@
     let width, height, unit; // unit scales speeds and sizes to the screen
     let sparks = [], letters = [];
     let cues = [], clock = -1; // clock is negative until start()
-    let time = 0, wind = 0, fadeDebt = 0;
+    let time = 0, wind = 0, fadeDebt = 0, inkUntil = 0; // ink is black again after inkUntil
     let detail = 1, sharpness = 1, frameTime = 1 / 60; // both drop on slow devices
     let last = 0, request = 0, stopped = false;
 
     const random = (low, high) => low + Math.random() * (high - low);
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
     const amount = (count) => Math.round(count * detail);
+
+    // The part of the scene that ink covers: the screen and the margin around it.
+    const inkArea = () => [-width * MARGIN, -height * MARGIN, width * (1 + MARGIN * 2), height * (1 + MARGIN * 2)];
 
     function resize() {
       const moved = width !== innerWidth || height !== innerHeight;
@@ -594,13 +605,18 @@
       trails.getContext("2d").drawImage(ink.canvas, 0, 0);
       // At most 2x, and less on very large screens to keep it smooth.
       const ratio = Math.min(devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(3.6e6 / (width * height)))) * sharpness;
-      for (const [target, scale] of [[context, 1], [ink, 1], [glow, 1 / 4]]) {
-        target.canvas.width = Math.ceil(width * ratio * scale);
-        target.canvas.height = Math.ceil(height * ratio * scale);
-        target.setTransform(target.canvas.width / width, 0, 0, target.canvas.height / height, 0, 0);
+      context.canvas.width = Math.ceil(width * ratio);
+      context.canvas.height = Math.ceil(height * ratio);
+      context.setTransform(context.canvas.width / width, 0, 0, context.canvas.height / height, 0, 0);
+      for (const [target, scale] of [[ink, 1], [glow, 1 / 4]]) {
+        target.canvas.width = Math.ceil(width * (1 + MARGIN * 2) * ratio * scale);
+        target.canvas.height = Math.ceil(height * (1 + MARGIN * 2) * ratio * scale);
+        const scaleX = target.canvas.width / (width * (1 + MARGIN * 2)), scaleY = target.canvas.height / (height * (1 + MARGIN * 2));
+        target.setTransform(scaleX, 0, 0, scaleY, width * MARGIN * scaleX, height * MARGIN * scaleY);
       }
-      ink.drawImage(trails, 0, 0, width, height);
+      ink.drawImage(trails, ...inkArea());
       ink.lineCap = "round";
+      placeScene();
       if (moved && letters.length) {
         const spots = sampleYear();
         letters.forEach((letter, i) => Object.assign(letter, spots[i % spots.length]));
@@ -628,8 +644,10 @@
       }
     }
 
-    function launch(x, y, burst) {
-      const rise = height * (1 - y);
+    // Fires a rocket from a sunflower to a spot given as a share of the screen.
+    function launch(flower, x, y, burst) {
+      const from = flowerSpot(flower);
+      const rise = Math.max(height * 0.06, from.y - height * y);
       const gravity = rise * 1.25, drag = 0.5;
       // Find the starting speed that runs out right at the target height.
       let low = 0, high = rise * 6;
@@ -642,10 +660,17 @@
         }
         if (climbed < rise) low = middle; else high = middle;
       }
-      const startX = x + random(-0.05, 0.05);
-      spark(startX * width, height + 4, ((x - startX) * width) / 1.1, -high, {
+      spark(from.x, from.y, (x * width - from.x) / 1.1, -high, {
         rocket: burst, life: 9, drag, gravity: gravity / unit, size: 2.4, color: IVORY, late: IVORY, twinkle: 0,
       });
+      pollen(flower, 34, 230);
+    }
+
+    // A puff of golden sparks from the head of a sunflower.
+    function pollen(flower, count, speed) {
+      const { x, y } = flowerSpot(flower);
+      sphere(amount(count), speed, (vx, vy) =>
+        spark(x, y, vx, vy, { color: pick(GOLDS), life: random(0.4, 1), size: 1.1, drag: 2.4 }));
     }
 
     // The big round shell: gold heart, colored rim, and satellites that pop at the edge.
@@ -683,6 +708,407 @@
     const ember = (x, y, options) => spark(x, y, random(-12, 12) * unit, random(0, 30) * unit,
       { color: pick([GOLD, AMBER]), late: EMBER, life: random(0.5, 1.4), size: 0.9, gravity: 70, twinkle: 0.8, ...options });
 
+    /* ----- The camera -----
+       Everything is flat canvas. Each layer has a depth and is moved and scaled as
+       a whole, so turning the camera slides near and far layers apart (parallax)
+       and nothing gets skewed. All page text is HTML on top, outside the camera. */
+    const clamp = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value));
+    const smooth = (value) => clamp(value) ** 2 * (3 - 2 * clamp(value));
+    const SUN_DEPTH = -0.18, FRONT = 0.12; // depths are shares of the bouquet's height
+    const camera = { zoom: 1.05, speed: 0, yaw: 0, pitch: 0, panX: 0, panY: 0 };
+
+    // Where the camera wants to be: close on the seeds, back for the fireworks, still for the year.
+    function wantedZoom() {
+      if (clock < 0) return mix(1.06, 1, smooth(time / 3.5)) + 0.012 * Math.sin(time * 0.7) * smooth(time / 5);
+      if (clock < 0.45) return 1.05;
+      return clock < SCATTER_AT ? 0.86 : clock < TITLE_AT ? 1 : 1.03;
+    }
+
+    function stepCamera(dt) {
+      // A critically damped spring: smooth in, smooth out, no overshoot.
+      const pull = 2.4;
+      camera.speed += (pull * pull * (wantedZoom() - camera.zoom) - 2 * pull * camera.speed) * dt;
+      camera.zoom += camera.speed * dt;
+      const calm = clock > SCATTER_AT ? 0.4 : 1; // steadier while the year is read
+      const ease = 1 - Math.exp(-1.6 * dt);
+      camera.yaw += (Math.sin(time * 0.42) * 0.2 * calm - camera.yaw) * ease;
+      camera.pitch += (Math.sin(time * 0.31 + 1) * 0.09 * calm - camera.pitch) * ease;
+      // The bouquet, with its nearest flower, always stays between the edges and the text.
+      const nearest = 1 + FRONT * 0.3, slide = bouquet.tall * FRONT;
+      const middle = height * EYE, edge = 6;
+      const roomX = width / 2 - edge - slide * 0.2, roomUp = middle - edge - slide * 0.1, roomDown = height * 0.755 - middle - slide * 0.1;
+      const halfWide = (bouquet.wide / 2) * nearest;
+      const up = (middle - bouquet.y) * nearest, down = (bouquet.y + bouquet.tall - middle) * nearest;
+      camera.zoom = Math.min(camera.zoom, roomX / halfWide, roomUp / up, roomDown / down);
+      const spareX = roomX - halfWide * camera.zoom;
+      camera.panX = clamp(Math.sin(time * 0.23) * 12 * unit * calm, -spareX, spareX);
+      camera.panY = clamp(Math.sin(time * 0.19 + 2) * 7 * unit * calm, up * camera.zoom - roomUp, roomDown - down * camera.zoom);
+    }
+
+    // How the camera shows one layer: screen = offset + place * scale.
+    function through(depth) {
+      const scale = depth === SUN_DEPTH
+        ? 1 + (camera.zoom - 1) * 0.35 // far away, so zooming hardly changes it
+        : camera.zoom * (1 + depth * 0.3);
+      const scaleX = scale * Math.cos(camera.yaw), scaleY = scale * Math.cos(camera.pitch);
+      const far = depth * bouquet.tall * camera.zoom;
+      let x = width / 2 * (1 - scaleX) + camera.panX + Math.sin(camera.yaw) * far;
+      let y = height * EYE * (1 - scaleY) + camera.panY - Math.sin(camera.pitch) * far;
+      if (depth === SUN_DEPTH) { // its rays stop at the edge of the screen
+        x = Math.max(x, 5 - (sun.homeX - sun.wide / 2) * scaleX);
+        y = Math.max(y, 5 - (sun.homeY - sun.tall / 2) * scaleY);
+      }
+      return { x, y, scaleX, scaleY };
+    }
+
+    // The place on the fireworks' layer that looks the same as a place on another layer.
+    function onFireworks(x, y, depth) {
+      const from = through(depth), to = through(0);
+      return { x: (from.x + x * from.scaleX - to.x) / to.scaleX, y: (from.y + y * from.scaleY - to.y) / to.scaleY };
+    }
+
+    /* ----- The bouquet and the sun ----- */
+    const SEEDS = 144; // in each sunflower
+    const OPENING = 1.5; // seconds of loose characters before the stems rise
+    const GROW_TIME = 3.6; // seconds from the first stem to full bloom
+    const SUN_HIGH = 35; // degrees, where the sun comes to rest
+    const VIEW = { across: 104, tall: 112, rows: 84 };
+    const FLOWERS = [ // x, y, radius, depth: back row, middle row, front row
+      [29, 24, 14, -0.1], [51, 15, 14.5, -0.1], [73, 23, 14, -0.1],
+      [15, 42, 13.5, 0], [39, 37, 14.5, 0], [64, 36, 14.5, 0], [89, 42, 13.5, 0],
+      [27, 58, 14, FRONT], [52, 56, 15.5, FRONT], [77, 58, 14, FRONT],
+    ].map(([x, y, radius, depth], i) => ({ x, y, radius, depth, bud: 0, open: 0, starts: 0.3 + i * 0.045 }));
+    const RAMP = ".:-=+*o%#@";
+    const mix = (from, to, share) => from + (to - from) * share;
+
+    const picture = () => ({ canvas: document.createElement("canvas"), cells: [], stale: true, x: 0, y: 0, wide: 0, tall: 0 });
+    const bouquet = { x: 0, y: 0, wide: 0, tall: 0 }; // the frame that holds all its pictures
+    const stems = Object.assign(picture(), { depth: -0.03 }), sun = picture();
+    for (const flower of FLOWERS) flower.art = Object.assign(picture(), { depth: flower.depth });
+    const pictures = [stems, ...FLOWERS.map((flower) => flower.art)];
+    let opened = 0, grown = 0, scattered = 0, sunAngle = 12, sunFrame = -1, artFrame = -1; // the first three run from 0 to 1
+    let loose = []; // the characters of the opening
+
+    function placeScene() {
+      const tall = Math.min(height * 0.6, (width * 0.86 * VIEW.tall) / VIEW.across);
+      Object.assign(bouquet, { tall, wide: (tall * VIEW.across) / VIEW.tall });
+      bouquet.x = (width - bouquet.wide) / 2;
+      bouquet.y = height * EYE - tall / 2;
+      const scale = tall / VIEW.tall;
+      Object.assign(stems, bouquet);
+      for (const { x, y, radius, art } of FLOWERS) {
+        const half = radius * 1.12;
+        Object.assign(art, { x: bouquet.x + (x - half) * scale, y: bouquet.y + (y - half) * scale, wide: half * 2 * scale, tall: half * 2 * scale });
+      }
+      for (const art of pictures) art.stale = true;
+      sun.wide = sun.tall = Math.min(230, width * 0.27, height * 0.3);
+      sun.stale = true;
+      // Upper left. Where the bouquet is too wide to leave room beside it, above it.
+      const half = sun.wide / 2;
+      sun.homeX = Math.max(width * 0.13, half * 1.2 + 8);
+      sun.homeY = Math.max(height * 0.14, half * 1.24);
+      if (sun.homeX + half > bouquet.x - 12) sun.homeY = Math.max(half, Math.min(sun.homeY, bouquet.y - half - 20));
+      if (!loose.length) scatterLoose();
+    }
+
+    const stemAt = ({ x, y }, t) => { // from the wrapping (0) up to the flower (1)
+      const back = 1 - t, bendX = 52 + (x - 52) * 0.45;
+      return [52 * back * back + 2 * bendX * back * t + x * t * t, 91 * back * back + 2 * 72 * back * t + y * t * t];
+    };
+
+    // Loose characters glow up around the middle, then dissolve into the places of the stems.
+    function scatterLoose() {
+      loose = Array.from({ length: 260 }, (_, i) => {
+        const angle = i * 2.39996, far = Math.sqrt((i + 0.5) / 260);
+        const [toX, toY] = stemAt(FLOWERS[i % 10], random(0, 0.9));
+        return {
+          fromX: 52 + Math.cos(angle) * far * 48, fromY: 52 + Math.sin(angle) * far * 48, toX, toY,
+          wait: far * 0.3 + random(0, 0.1), sign: Math.floor(random(0, 10)), color: pick(["#ffd036", "#ffb914", "#f1e6d0", "#8fd06a"]), light: 0,
+        };
+      });
+    }
+
+    function drawLoose() {
+      const scale = bouquet.tall / VIEW.tall;
+      context.font = `500 ${Math.max(9, scale * 2.6)}px "JetBrains Mono", ui-monospace, monospace`;
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      const life = opened + grown * 3; // they fade out into the first stems
+      for (const one of loose) {
+        const age = life - one.wait;
+        const move = smooth((age - 0.35) / 0.65);
+        one.light = clamp(age * 5) * clamp((1.55 - age) * 3);
+        if (one.light <= 0) continue;
+        context.globalAlpha = one.light * 0.9;
+        context.fillStyle = one.color;
+        const sign = RAMP[(one.sign + Math.floor(time * 9 * (1 - move))) % RAMP.length];
+        context.fillText(sign, bouquet.x + mix(one.fromX, one.toX, move) * scale, bouquet.y + mix(one.fromY, one.toY, move) * scale);
+      }
+    }
+
+    // Where a sunflower's head is, on the fireworks' layer.
+    function flowerSpot(i) {
+      const scale = bouquet.tall / VIEW.tall, { x, y, depth } = FLOWERS[i];
+      return onFireworks(bouquet.x + x * scale, bouquet.y + y * scale, depth);
+    }
+
+    function bouquetSpot() {
+      const left = pictures.filter((art) => art.cells.length);
+      if (!left.length) return { x: width / 2, y: height * EYE };
+      const art = pick(left), { x, y } = pick(art.cells);
+      return onFireworks(art.x + x, art.y + y, art.depth);
+    }
+
+    // Turns a painting into characters. keep(column, row) says if a cell still shows.
+    function toCharacters(target, view, columns, paint, keep) {
+      const ratio = (context.canvas.width / width) * 1.1; // spare detail for zooming in
+      const rows = Math.round((columns * view.tall) / view.across);
+      const small = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      small.canvas.width = columns;
+      small.canvas.height = rows;
+      small.scale(columns / view.across, rows / view.tall);
+      small.translate(-(view.x || 0), -(view.y || 0));
+      paint(small);
+      const { data } = small.getImageData(0, 0, columns, rows);
+      target.canvas.width = Math.ceil(target.wide * ratio);
+      target.canvas.height = Math.ceil(target.tall * ratio);
+      const pen = target.canvas.getContext("2d");
+      const cell = target.canvas.width / columns;
+      pen.font = `500 ${cell * 1.35}px "JetBrains Mono", ui-monospace, monospace`;
+      pen.textAlign = "center";
+      pen.textBaseline = "middle";
+      target.cells = [];
+      for (let row = 0; row < rows; row++) {
+        for (let column = 0; column < columns; column++) {
+          const at = (row * columns + column) * 4, solid = data[at + 3] / 255;
+          if (solid < 0.3 || !keep(column, row)) continue;
+          const [r, g, b] = [data[at], data[at + 1], data[at + 2]];
+          const x = (column + 0.5) * cell, y = (row + 0.5) * cell;
+          const bright = ((r * 0.35 + g * 0.5 + b * 0.15) / 255) * solid;
+          pen.fillStyle = "#000"; // hides the layers behind
+          pen.fillRect(x - cell * 0.52, y - cell * 0.52, cell * 1.04, cell * 1.04);
+          pen.fillStyle = `rgb(${r} ${g} ${b} / ${0.55 * solid})`;
+          pen.fillRect(x - cell * 0.44, y - cell * 0.44, cell * 0.88, cell * 0.88);
+          pen.fillStyle = `rgb(${Math.min(255, r * 1.15 + 14)} ${Math.min(255, g * 1.15 + 10)} ${b} / ${0.5 + 0.5 * solid})`;
+          pen.fillText(RAMP[Math.min(RAMP.length - 1, Math.floor(bright * 1.25 * RAMP.length))], x, y);
+          target.cells.push({ x: x / ratio, y: y / ratio });
+        }
+      }
+      target.stale = false;
+      return pen;
+    }
+
+    function shape(pen, color, points) {
+      pen.fillStyle = color;
+      pen.beginPath();
+      points.forEach(([x, y], i) => (i ? pen.lineTo(x, y) : pen.moveTo(x, y)));
+      pen.fill();
+    }
+
+    function leaf(pen, x, y, turn, length, color) {
+      pen.save();
+      pen.translate(x, y);
+      pen.rotate(turn);
+      pen.fillStyle = color;
+      pen.beginPath();
+      pen.moveTo(0, 0);
+      pen.quadraticCurveTo(length * 0.5, -length * 0.34, length, 0);
+      pen.quadraticCurveTo(length * 0.5, length * 0.34, 0, 0);
+      pen.fill();
+      pen.restore();
+    }
+
+    function disc(pen, x, y, radius, color) {
+      pen.fillStyle = color;
+      pen.beginPath();
+      pen.arc(x, y, radius, 0, Math.PI * 2);
+      pen.fill();
+    }
+
+    // A closed green bud first. Then the petals push out and the green folds away behind them.
+    function paintFlower(pen, { x, y, radius, bud, open }) {
+      if (bud <= 0) return;
+      for (let i = 0; i < 7; i++) {
+        leaf(pen, x, y, (i / 7) * Math.PI * 2 - Math.PI / 2, radius * bud * mix(0.62, 0.5, open), i % 2 ? "#2f8a36" : "#46a544");
+      }
+      disc(pen, x, y, radius * 0.36 * bud, "#3f9a3c");
+      disc(pen, x, y, radius * 0.17 * bud, "#ffc526");
+      if (open <= 0) return;
+      const size = radius * (0.3 + 0.7 * open);
+      for (const [count, reach, turn, tones] of [
+        [12, 1.04, 0.26, ["#ec9a08", "#d98404"]],
+        [12, 0.94, 0, ["#ffd036", "#ffb914"]],
+      ]) {
+        for (let i = 0; i < count; i++) {
+          pen.save();
+          pen.translate(x, y);
+          pen.rotate(turn + (i / count) * Math.PI * 2);
+          pen.fillStyle = tones[i % 2];
+          pen.beginPath();
+          pen.moveTo(size * 0.25, 0);
+          pen.quadraticCurveTo(size * 0.68, -size * 0.3 * open, size * reach, 0);
+          pen.quadraticCurveTo(size * 0.68, size * 0.3 * open, size * 0.25, 0);
+          pen.fill();
+          pen.strokeStyle = "#7a4204"; // dark edges keep the petals apart
+          pen.lineWidth = 0.4;
+          pen.stroke();
+          pen.restore();
+        }
+      }
+      disc(pen, x, y, size * 0.46, "#5a2f12");
+      disc(pen, x, y, size * 0.3, "#2e1507");
+    }
+
+    function paintStems(pen) {
+      const up = smooth(grown * 2.6);
+      pen.beginPath();
+      pen.rect(0, VIEW.tall * (1 - up), VIEW.across, VIEW.tall);
+      pen.clip();
+      pen.lineCap = "round";
+      FLOWERS.forEach(({ x, y }, i) => {
+        pen.strokeStyle = i % 2 ? "#2f7d32" : "#3f9a3c";
+        pen.lineWidth = 2.2;
+        pen.beginPath();
+        pen.moveTo(x, y);
+        pen.quadraticCurveTo(52 + (x - 52) * 0.45, 72, 52, 91);
+        pen.lineTo(52 - (x - 52) * 0.24, 111);
+        pen.stroke();
+      });
+      for (const [x, y, turn, length] of [[24, 66, 2.75, 21], [80, 66, 0.4, 21], [20, 32, -2.5, 15], [84, 30, -0.6, 15], [40, 52, -2.2, 15], [65, 52, -0.9, 15], [30, 70, 2.3, 16], [74, 70, 0.8, 16]]) {
+        leaf(pen, x, y, turn, length * smooth(grown * 2.6 - 0.5), "#2f8a36");
+      }
+      // Wrapping paper: two folds, a lighter lip, then the ribbon and its bow.
+      shape(pen, "#a98458", [[23, 67], [52, 76], [81, 67], [58, 92], [46, 92]]);
+      shape(pen, "#d8b98a", [[23, 67], [56, 80], [52, 92], [46, 92]]);
+      shape(pen, "#f0dcb6", [[23, 67], [56, 80], [55, 83], [26, 71]]);
+      shape(pen, "#a98458", [[47, 95], [57, 95], [66, 106], [38, 106]]);
+      shape(pen, "#e0476f", [[44.5, 89], [59.5, 89], [59.5, 95.5], [44.5, 95.5]]);
+      shape(pen, "#ff7d9c", [[52, 92], [37, 85], [35, 97]]);
+      shape(pen, "#ff7d9c", [[52, 92], [67, 85], [69, 97]]);
+      shape(pen, "#e0476f", [[50, 94], [41, 108], [45.5, 109], [53, 95]]);
+      shape(pen, "#e0476f", [[54, 94], [63, 108], [58.5, 109], [51, 95]]);
+    }
+
+    const cellNoise = Array.from({ length: 9973 }, Math.random);
+    const noiseAt = (column, row) => cellNoise[(row * 131 + column) % cellNoise.length];
+    const CELL = VIEW.tall / VIEW.rows;
+
+    // Flowers leave one after another while the bouquet scatters.
+    const remains = (i) => clamp(i + 1 - scattered * FLOWERS.length);
+    const seedsIn = (i) => Math.round(SEEDS * clamp(FLOWERS[i].open * 1.4 - 0.4) * remains(i));
+
+    function renderFlower(flower, i) {
+      const half = flower.radius * 1.12, across = half * 2;
+      const pen = toCharacters(flower.art, { x: flower.x - half, y: flower.y - half, across, tall: across }, Math.round(across / CELL),
+        (small) => paintFlower(small, flower), (column, row) => noiseAt(column + i * 37, row) < remains(i));
+      // The seeds, in the spiral real sunflowers use.
+      const scale = flower.art.canvas.width / across, shown = seedsIn(i), size = Math.max(1, scale * 0.42);
+      for (let n = 0; n < shown; n++) {
+        const far = Math.sqrt((n + 0.5) / SEEDS) * flower.radius * 0.45, angle = n * 2.39996;
+        pen.fillStyle = n > SEEDS * 0.6 ? "#c98a3c" : "#8a5524";
+        pen.fillRect((half + Math.cos(angle) * far) * scale - size / 2, (half + Math.sin(angle) * far) * scale - size / 2, size, size);
+      }
+    }
+
+    function renderSun() {
+      toCharacters(sun, { across: 40, tall: 40 }, 30, (pen) => {
+        pen.translate(20, 20);
+        for (let i = 0; i < 12; i++) {
+          pen.save();
+          pen.rotate((i / 12) * Math.PI * 2);
+          const reach = (i % 2 ? 15.5 : 19) + Math.sin(sunFrame * 0.5 + i * 2.1) * 0.9;
+          for (let far = 10.6; far < reach; far += 1.3) { // softer towards the end
+            pen.fillStyle = `rgb(255 ${Math.round(200 - far * 3)} 70 / ${1 - ((far - 10.6) / (reach - 10.6)) * 0.62})`;
+            pen.fillRect(far, -0.85, 1.3, 1.7);
+          }
+          pen.restore();
+        }
+        for (const [radius, color] of [[8.8, "#ff9e1f"], [7, "#ffc23a"], [4.6, "#ffe489"]]) disc(pen, 0, 0, radius, color);
+      }, () => true);
+    }
+
+    // The stages: loose characters, stems, buds, bloom, and after the click the scattering.
+    function stepScene(dt) {
+      const hurry = clock < 0 ? 1 : 3; // an early click speeds things up
+      if (opened < 1) opened = Math.min(1, opened + (dt / OPENING) * hurry);
+      else if (grown < 1) {
+        grown = Math.min(1, grown + (dt / GROW_TIME) * hurry);
+        stems.stale = true;
+        FLOWERS.forEach((flower, i) => {
+          const { bud, open } = flower;
+          flower.bud = smooth((grown - flower.starts + 0.08) / 0.16);
+          flower.open = 1 - (1 - clamp((grown - flower.starts - 0.05) / 0.24)) ** 3;
+          if (flower.bud !== bud || flower.open !== open) flower.art.stale = true;
+          if (open < 1 && flower.open === 1) pollen(i, 16, 120);
+        });
+      }
+      if (clock > SCATTER_AT && scattered < 1) {
+        scattered = Math.min(1, (clock - SCATTER_AT) / SCATTER_TIME);
+        for (const art of pictures) art.stale = true;
+      }
+      sunAngle += (SUN_HIGH - sunAngle) * (1 - Math.exp(-1.1 * dt));
+      stepCamera(dt);
+    }
+
+    // Draws on one layer of the scene, as the camera sees it.
+    function onLayer(depth, paint) {
+      const { x, y, scaleX, scaleY } = through(depth);
+      context.save();
+      context.translate(x, y);
+      context.scale(scaleX, scaleY);
+      paint();
+      context.restore();
+    }
+
+    function drawScene() {
+      // While they change, pictures are redrawn at most 24 times a second.
+      const step = Math.floor(time * 24);
+      if (step !== artFrame) {
+        artFrame = step;
+        if (stems.stale) {
+          toCharacters(stems, VIEW, Math.round(VIEW.across / CELL), paintStems, (column, row) => noiseAt(column, row) >= scattered);
+        }
+        FLOWERS.forEach((flower, i) => { if (flower.art.stale) renderFlower(flower, i); });
+      }
+      const frame = Math.floor(time * 6);
+      if (sun.stale || frame !== sunFrame) {
+        sunFrame = frame;
+        renderSun();
+      }
+      onLayer(SUN_DEPTH, () => {
+        // The angle lifts the sun: at 35 degrees it is in its place at the upper left.
+        const below = (1 - sunAngle / SUN_HIGH) * height * 0.2;
+        context.globalAlpha = smooth(time / 1.6);
+        context.drawImage(sun.canvas, sun.homeX - sun.wide / 2, sun.homeY + below - sun.tall / 2, sun.wide, sun.tall);
+      });
+      for (const art of pictures) {
+        if (art.cells.length) onLayer(art.depth, () => context.drawImage(art.canvas, art.x, art.y, art.wide, art.tall));
+      }
+      if (grown < 0.3) onLayer(0, drawLoose);
+      else for (const one of loose) one.light = 0;
+    }
+
+    /* ----- Live numbers ----- */
+    const counters = [...document.querySelectorAll("#overlay [data-count]")];
+    function showCounts() {
+      const whole = (number) => number.toLocaleString("en-US");
+      const standing = FLOWERS.filter((flower, i) => flower.open === 1 && remains(i) > 0).length;
+      const values = {
+        state: opened < 1 ? "seeding" : grown < 1 ? "growing" : scattered >= 1 ? "scattered" : scattered > 0 ? "scattering" : "in bloom",
+        sunflowers: `${standing}/${FLOWERS.length}`,
+        seeds: whole(FLOWERS.reduce((sum, _, i) => sum + seedsIn(i), 0)),
+        sun: `${Math.round(sunAngle)}°`,
+        particles: whole(sparks.length + letters.length),
+        clock: `${time.toFixed(2).padStart(5, "0")}s`,
+        // Characters on screen
+        letters: whole(pictures.reduce((sum, art) => sum + art.cells.length, sun.cells.length) + loose.filter((one) => one.light > 0).length),
+      };
+      for (const counter of counters) {
+        const value = values[counter.dataset.count];
+        if (counter.textContent !== value) counter.textContent = value;
+      }
+    }
+
     /* ----- The year ----- */
     // Draws the year out of sight and returns an even spread of points inside it.
     function sampleYear() {
@@ -711,12 +1137,11 @@
       return spots;
     }
 
-    // Each spark falls in with the rain, then a spring catches it at its place.
+    // Each spark leaves from the bouquet, then a spring catches it at its place.
     function igniteYear() {
       letters = sampleYear().map(({ homeX, homeY }) => ({
-        homeX, homeY,
-        x: homeX + random(-50, 50) * unit, y: homeY - random(60, 330) * unit,
-        vx: 0, vy: random(60, 130) * unit,
+        homeX, homeY, ...bouquetSpot(),
+        vx: random(-60, 60) * unit, vy: random(-160, -40) * unit,
         wait: random(0, 0.75), age: 0, phase: random(0, 6.3), pace: random(3, 9),
         drop: random(0, 0.6), life: random(0.7, 1.7),
         color: pick([IVORY, GOLD, GOLD, GOLD, AMBER]), size: random(0.8, 1.5) * Math.max(0.8, unit),
@@ -761,6 +1186,7 @@
         clock += dt;
         while (cues.length && clock >= cues[0][0]) cues.shift()[1]();
       }
+      stepScene(dt);
       const alive = [];
       const current = sparks;
       sparks = []; // sparks made during this step collect here
@@ -787,28 +1213,29 @@
           continue;
         }
         if (p.sheds && p.age > 0.7 && Math.random() < p.sheds * dt) ember(p.x, p.y, { life: random(0.3, 0.8) });
-        if (p.y < height + 20) alive.push(p);
+        if (p.y < height * (1 + MARGIN) + 20) alive.push(p);
       }
       sparks = alive.concat(sparks);
       stepLetters(dt);
     }
 
     /* ----- Drawing ----- */
-    function draw(dt) {
+    // Adds this moment's sparks to the fading trails.
+    function drawInk(dt) {
       // Fade the trails. The small subtraction clears what rounding would leave behind.
       ink.globalAlpha = 1;
       ink.globalCompositeOperation = "source-over";
       ink.fillStyle = `rgb(0 0 0 / ${1 - Math.exp(-1.5 * dt)})`;
-      ink.fillRect(0, 0, width, height);
+      ink.fillRect(...inkArea());
       fadeDebt += dt * 60;
       const less = Math.floor(fadeDebt);
       fadeDebt -= less;
       if (less) {
         ink.fillStyle = `rgb(${less} ${less} ${less})`;
         ink.globalCompositeOperation = "lighten"; // so that black ends at exactly 0
-        ink.fillRect(0, 0, width, height);
+        ink.fillRect(...inkArea());
         ink.globalCompositeOperation = "difference";
-        ink.fillRect(0, 0, width, height);
+        ink.fillRect(...inkArea());
       }
 
       ink.globalCompositeOperation = "screen";
@@ -837,17 +1264,28 @@
         const size = letter.size * (glint ? 2.2 : 1.25);
         ink.fillRect(letter.x - size / 2, letter.y - size / 2, size, size);
       }
+    }
+
+    function draw(dt) {
+      if (sparks.length || letters.length) inkUntil = time + 5;
+      const inked = time < inkUntil;
+      if (inked) drawInk(dt);
 
       context.globalCompositeOperation = "source-over";
       context.globalAlpha = 1;
       context.fillStyle = "#000";
       context.fillRect(0, 0, width, height);
-      if (clock < 0) return;
-      context.globalCompositeOperation = "screen";
-      glow.drawImage(ink.canvas, 0, 0, width, height);
-      context.drawImage(ink.canvas, 0, 0, width, height);
-      context.globalAlpha = 0.55;
-      context.drawImage(glow.canvas, 0, 0, width, height);
+      drawScene();
+      if (inked) {
+        context.globalCompositeOperation = "lighter";
+        glow.drawImage(ink.canvas, ...inkArea());
+        onLayer(0, () => {
+          context.drawImage(ink.canvas, ...inkArea());
+          context.globalAlpha = 0.55;
+          context.drawImage(glow.canvas, ...inkArea());
+        });
+      }
+      showCounts();
     }
 
     function animate(now) {
@@ -881,6 +1319,7 @@
     addEventListener("resize", resize);
     document.addEventListener("visibilitychange", run);
     document.fonts.load("800 100px Inter", INTRO_YEAR).catch(() => {});
+    document.fonts.load(`500 12px "JetBrains Mono"`).then(() => { for (const art of pictures) art.stale = true; }, () => {});
     resize();
     run();
 
@@ -889,12 +1328,17 @@
         clock = 0;
         const around = (x, y, count) => () => crackle(width * x, height * y, count, 210);
         cues = [
-          [0, () => launch(0.5, 0.33, (x, y) => shell(x, y, 1, [ICE, ROSE, AMBER, EMERALD]))],
-          [1.35, () => launch(0.24, 0.3, (x, y) => shell(x, y, 0.6, [ROSE, AMBER]))],
-          [1.75, () => launch(0.77, 0.26, (x, y) => shell(x, y, 0.66, [ICE, EMERALD]))],
-          [2.9, () => launch(0.5, 0.31, (x, y) => willow(x, y, 1.1))],
-          [3.4, () => launch(0.2, 0.26, (x, y) => willow(x, y, 0.75))],
-          [3.6, () => launch(0.8, 0.24, (x, y) => willow(x, y, 0.75))],
+          // One rocket for each of the ten sunflowers.
+          [0, () => launch(1, 0.5, 0.17, (x, y) => shell(x, y, 1, [ICE, ROSE, AMBER, EMERALD]))],
+          [1, () => launch(3, 0.2, 0.27, (x, y) => shell(x, y, 0.6, [ROSE, AMBER]))],
+          [1.35, () => launch(6, 0.8, 0.24, (x, y) => shell(x, y, 0.66, [ICE, EMERALD]))],
+          [1.9, () => launch(7, 0.12, 0.5, (x, y) => shell(x, y, 0.42, [ICE, ROSE]))],
+          [2.15, () => launch(9, 0.88, 0.48, (x, y) => shell(x, y, 0.42, [ROSE, AMBER]))],
+          [2.8, () => launch(8, 0.5, 0.2, (x, y) => willow(x, y, 1))],
+          [3.2, () => launch(0, 0.22, 0.24, (x, y) => willow(x, y, 0.7))],
+          [3.4, () => launch(2, 0.78, 0.22, (x, y) => willow(x, y, 0.7))],
+          [3.9, () => launch(4, 0.34, 0.16, (x, y) => shell(x, y, 0.5, [EMERALD, AMBER]))],
+          [4.15, () => launch(5, 0.66, 0.15, (x, y) => shell(x, y, 0.5, [ICE, ROSE]))],
           [YEAR_AT, igniteYear],
           [YEAR_FORMED - 0.2, around(0.16, 0.2, 34)],
           [YEAR_FORMED + 0.5, around(0.85, 0.24, 34)],
