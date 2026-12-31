@@ -547,21 +547,14 @@
   }
 
   /* ---------- Intro ----------
-     Two views on pure black, switched with a small button. The greeting is a 3D
-     heart made of Arabic text; on click it scatters into the year. The other is
-     a sunflower bouquet and a sun, drawn as small colored characters. On click every sunflower fires a rocket, then the characters
-     scatter and gather into the year, which falls away as the title fades in.
+     A small particle engine. Rockets climb and burst, golden rain falls, sparks
+     gather into the year, then fall away as the title fades in.
      Sparks are drawn onto "ink", a black layer that slowly fades, so everything
-     that moves leaves a trail. A small copy of ink, added on top, is their glow.
-     The numbers on screen are read from this state on every frame. */
+     that moves leaves a trail. A small copy of ink, added on top, is their glow. */
   const INTRO_YEAR = "2027";
-  const GREETING = "كل عام وأنت بخير";
-  const FIRST_VIEW = "greeting"; // or "bouquet"
 
   function createIntro({ onTitle, onDone }) {
     // The show, in seconds from the click.
-    const SCATTER_AT = 5.6; // the bouquet comes apart, flower by flower
-    const SCATTER_TIME = 1.7;
     const YEAR_AT = 6.2;
     const YEAR_FORMED = YEAR_AT + 1.5;
     const YEAR_ENDS = YEAR_FORMED + 2.5;
@@ -569,7 +562,7 @@
     const END = TITLE_AT + 4; // the title takes about 2.7 to settle and shimmer
 
     const IVORY = "255 240 205", GOLD = "255 196 92", AMBER = "255 146 48";
-    const CYAN = "84 226 255", PINK = "255 122 178", ROSE = "255 150 168", MAGENTA = "255 62 190", VIOLET = "160 108 255";
+    const ICE = "150 214 255", ROSE = "255 128 158", EMERALD = "92 226 164";
     const EMBER = "214 92 30";
     const GOLDS = [IVORY, GOLD, GOLD, AMBER];
 
@@ -608,7 +601,6 @@
       }
       ink.drawImage(trails, 0, 0, width, height);
       ink.lineCap = "round";
-      placeScene();
       if (moved && letters.length) {
         const spots = sampleYear();
         letters.forEach((letter, i) => Object.assign(letter, spots[i % spots.length]));
@@ -636,10 +628,8 @@
       }
     }
 
-    // Fires a rocket from a sunflower to a spot given as a share of the screen.
-    function launch(flower, x, y, burst) {
-      const from = flowerSpot(flower);
-      const rise = Math.max(height * 0.06, from.y - height * y);
+    function launch(x, y, burst) {
+      const rise = height * (1 - y);
       const gravity = rise * 1.25, drag = 0.5;
       // Find the starting speed that runs out right at the target height.
       let low = 0, high = rise * 6;
@@ -652,17 +642,10 @@
         }
         if (climbed < rise) low = middle; else high = middle;
       }
-      spark(from.x, from.y, (x * width - from.x) / 1.1, -high, {
+      const startX = x + random(-0.05, 0.05);
+      spark(startX * width, height + 4, ((x - startX) * width) / 1.1, -high, {
         rocket: burst, life: 9, drag, gravity: gravity / unit, size: 2.4, color: IVORY, late: IVORY, twinkle: 0,
       });
-      pollen(flower, 34, 230);
-    }
-
-    // A puff of golden sparks from the head of a sunflower.
-    function pollen(flower, count, speed) {
-      const { x, y } = flowerSpot(flower);
-      sphere(amount(count), speed, (vx, vy) =>
-        spark(x, y, vx, vy, { color: pick(GOLDS), life: random(0.4, 1), size: 1.1, drag: 2.4 }));
     }
 
     // The big round shell: gold heart, colored rim, and satellites that pop at the edge.
@@ -683,7 +666,7 @@
     }
 
     function crackle(x, y, count = 26, speed = 170) {
-      const color = pick([GOLD, PINK, MAGENTA, VIOLET, CYAN]);
+      const color = pick([IVORY, GOLD, ICE, ROSE]);
       sphere(amount(count), speed, (vx, vy) =>
         spark(x, y, vx * random(0.5, 1), vy * random(0.5, 1), { color, life: random(0.5, 1.25), size: 1.1, drag: 2.6, twinkle: 0.9 }));
     }
@@ -699,431 +682,6 @@
 
     const ember = (x, y, options) => spark(x, y, random(-12, 12) * unit, random(0, 30) * unit,
       { color: pick([GOLD, AMBER]), late: EMBER, life: random(0.5, 1.4), size: 0.9, gravity: 70, twinkle: 0.8, ...options });
-
-    /* ----- The bouquet and the sun ----- */
-    // Drawn small as shapes, then every pixel becomes a colored character.
-    const SEEDS = 144; // in each sunflower
-    const GROW_TIME = 3.4; // seconds for the whole bouquet to open
-    const SUN_HIGH = 35; // degrees, where the sun comes to rest
-    const VIEW = { across: 104, tall: 112, rows: 84 };
-    const FLOWERS = [ // x, y, radius: back row, middle row, front row
-      [29, 24, 14], [51, 15, 14.5], [73, 23, 14],
-      [15, 42, 13.5], [39, 37, 14.5], [64, 36, 14.5], [89, 42, 13.5],
-      [27, 58, 14], [52, 56, 15.5], [77, 58, 14],
-    ].map(([x, y, radius], i) => ({ x, y, radius, open: 0, starts: 0.08 + i * 0.07 }));
-    const RAMP = ".:-=+*o%#@";
-    const clamp = (value) => Math.min(1, Math.max(0, value));
-
-    const picture = () => ({ canvas: document.createElement("canvas"), cells: [], stale: true, x: 0, y: 0, wide: 0, tall: 0 });
-    const bouquet = picture(), sun = picture();
-    const smooth = (value) => clamp(value) ** 2 * (3 - 2 * clamp(value));
-    let mode = FIRST_VIEW;
-    let grown = 0, scattered = 0, sunAngle = 12, sunFrame = -1, artFrame = -1; // grown and scattered run from 0 to 1
-
-    function placeScene() {
-      const tall = Math.min(height * 0.6, (width * 0.94 * VIEW.tall) / VIEW.across);
-      Object.assign(bouquet, { tall, wide: (tall * VIEW.across) / VIEW.tall, stale: true });
-      bouquet.x = (width - bouquet.wide) / 2;
-      bouquet.y = height * 0.43 - tall / 2;
-      sun.wide = sun.tall = Math.min(230, width * 0.32, height * 0.3);
-      sun.stale = true;
-    }
-
-    // Where a sunflower's head is on the screen.
-    function flowerSpot(i) {
-      const scale = bouquet.tall / VIEW.tall;
-      return { x: bouquet.x + FLOWERS[i].x * scale, y: bouquet.y + FLOWERS[i].y * scale };
-    }
-
-    // Where a spark of the year starts: a piece of whatever is on screen.
-    function sourceSpot() {
-      if (mode === "greeting" && phrases.length) {
-        const { spotX, spotY } = pick(phrases);
-        return { x: spotX + random(-30, 30) * unit, y: spotY + random(-8, 8) * unit };
-      }
-      if (!bouquet.cells.length) return { x: width / 2, y: height / 2 };
-      const { x, y } = pick(bouquet.cells);
-      return { x: bouquet.x + x, y: bouquet.y + y };
-    }
-
-    // The part of the bouquet that leaves first is flower 0, then 1, and so on.
-    function leavesAt(x, y, noise) {
-      let owner = -1;
-      FLOWERS.forEach((flower, i) => { if (Math.hypot(x - flower.x, y - flower.y) < flower.radius) owner = i; });
-      return owner < 0 ? noise : (owner + noise) / FLOWERS.length;
-    }
-
-    // Turns a painting into characters. keep(x, y, column, row) says if a cell still shows.
-    function toCharacters(target, across, tall, columns, rows, paint, keep) {
-      const ratio = context.canvas.width / width;
-      const small = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-      small.canvas.width = columns;
-      small.canvas.height = rows;
-      small.scale(columns / across, rows / tall);
-      paint(small);
-      const { data } = small.getImageData(0, 0, columns, rows);
-      target.canvas.width = Math.ceil(target.wide * ratio);
-      target.canvas.height = Math.ceil(target.tall * ratio);
-      const pen = target.canvas.getContext("2d");
-      const cell = target.canvas.width / columns;
-      pen.font = `500 ${cell * 1.35}px "JetBrains Mono", ui-monospace, monospace`;
-      pen.textAlign = "center";
-      pen.textBaseline = "middle";
-      target.cells = [];
-      for (let row = 0; row < rows; row++) {
-        for (let column = 0; column < columns; column++) {
-          const at = (row * columns + column) * 4, solid = data[at + 3] / 255;
-          if (solid < 0.3 || !keep((column + 0.5) * across / columns, (row + 0.5) * tall / rows, column, row)) continue;
-          const [r, g, b] = [data[at], data[at + 1], data[at + 2]];
-          const x = (column + 0.5) * cell, y = (row + 0.5) * cell;
-          const bright = ((r * 0.35 + g * 0.5 + b * 0.15) / 255) * solid;
-          pen.fillStyle = `rgb(${r} ${g} ${b} / ${0.55 * solid})`;
-          pen.fillRect(x - cell * 0.44, y - cell * 0.44, cell * 0.88, cell * 0.88);
-          pen.fillStyle = `rgb(${Math.min(255, r * 1.15 + 14)} ${Math.min(255, g * 1.15 + 10)} ${b} / ${0.5 + 0.5 * solid})`;
-          pen.fillText(RAMP[Math.min(RAMP.length - 1, Math.floor(bright * 1.25 * RAMP.length))], x, y);
-          target.cells.push({ x: x / ratio, y: y / ratio });
-        }
-      }
-      return pen;
-    }
-
-    function shape(pen, color, points) {
-      pen.fillStyle = color;
-      pen.beginPath();
-      points.forEach(([x, y], i) => (i ? pen.lineTo(x, y) : pen.moveTo(x, y)));
-      pen.fill();
-    }
-
-    function leaf(pen, x, y, turn, length, color) {
-      pen.save();
-      pen.translate(x, y);
-      pen.rotate(turn);
-      pen.fillStyle = color;
-      pen.beginPath();
-      pen.moveTo(0, 0);
-      pen.quadraticCurveTo(length * 0.5, -length * 0.34, length, 0);
-      pen.quadraticCurveTo(length * 0.5, length * 0.34, 0, 0);
-      pen.fill();
-      pen.restore();
-    }
-
-    function paintFlower(pen, { x, y, radius, open }) {
-      if (open <= 0) return;
-      const size = radius * (0.35 + 0.65 * open);
-      for (const [count, reach, turn, tones] of [
-        [12, 1.04, 0.26, ["#ec9a08", "#d98404"]],
-        [12, 0.94, 0, ["#ffd036", "#ffb914"]],
-      ]) {
-        for (let i = 0; i < count; i++) {
-          pen.save();
-          pen.translate(x, y);
-          pen.rotate(turn + (i / count) * Math.PI * 2);
-          pen.fillStyle = tones[i % 2];
-          pen.beginPath();
-          pen.moveTo(size * 0.25, 0);
-          pen.quadraticCurveTo(size * 0.68, -size * 0.3 * open, size * reach, 0);
-          pen.quadraticCurveTo(size * 0.68, size * 0.3 * open, size * 0.25, 0);
-          pen.fill();
-          pen.strokeStyle = "#7a4204"; // dark edges keep the petals apart
-          pen.lineWidth = 0.4;
-          pen.stroke();
-          pen.restore();
-        }
-      }
-      pen.fillStyle = "#5a2f12";
-      pen.beginPath();
-      pen.arc(x, y, size * 0.46, 0, Math.PI * 2);
-      pen.fill();
-      pen.fillStyle = "#2e1507";
-      pen.beginPath();
-      pen.arc(x, y, size * 0.3, 0, Math.PI * 2);
-      pen.fill();
-    }
-
-    function paintBouquet(pen) {
-      const up = clamp(grown * 4); // stems and paper come first
-      pen.save();
-      pen.beginPath();
-      pen.rect(0, VIEW.tall * (1 - up), VIEW.across, VIEW.tall);
-      pen.clip();
-      pen.lineCap = "round";
-      FLOWERS.forEach(({ x, y }, i) => {
-        pen.strokeStyle = i % 2 ? "#2f7d32" : "#3f9a3c";
-        pen.lineWidth = 2.2;
-        pen.beginPath();
-        pen.moveTo(x, y);
-        pen.quadraticCurveTo(52 + (x - 52) * 0.45, 72, 52, 91);
-        pen.lineTo(52 - (x - 52) * 0.24, 111);
-        pen.stroke();
-      });
-      for (const [x, y, turn, length] of [[24, 66, 2.75, 21], [80, 66, 0.4, 21], [20, 32, -2.5, 15], [84, 30, -0.6, 15], [40, 52, -2.2, 15], [65, 52, -0.9, 15], [30, 70, 2.3, 16], [74, 70, 0.8, 16]]) {
-        leaf(pen, x, y, turn, length, "#2f8a36");
-      }
-      // Wrapping paper: two folds, a lighter lip, then the ribbon and its bow.
-      shape(pen, "#a98458", [[23, 67], [52, 76], [81, 67], [58, 92], [46, 92]]);
-      shape(pen, "#d8b98a", [[23, 67], [56, 80], [52, 92], [46, 92]]);
-      shape(pen, "#f0dcb6", [[23, 67], [56, 80], [55, 83], [26, 71]]);
-      shape(pen, "#a98458", [[47, 95], [57, 95], [66, 106], [38, 106]]);
-      shape(pen, "#e0476f", [[44.5, 89], [59.5, 89], [59.5, 95.5], [44.5, 95.5]]);
-      shape(pen, "#ff7d9c", [[52, 92], [37, 85], [35, 97]]);
-      shape(pen, "#ff7d9c", [[52, 92], [67, 85], [69, 97]]);
-      shape(pen, "#e0476f", [[50, 94], [41, 108], [45.5, 109], [53, 95]]);
-      shape(pen, "#e0476f", [[54, 94], [63, 108], [58.5, 109], [51, 95]]);
-      pen.restore();
-      FLOWERS.forEach((flower) => paintFlower(pen, flower));
-    }
-
-    const cellNoise = Array.from({ length: 9973 }, Math.random);
-
-    function renderBouquet() {
-      const columns = Math.round((VIEW.rows * VIEW.across) / VIEW.tall);
-      const pen = toCharacters(bouquet, VIEW.across, VIEW.tall, columns, VIEW.rows, paintBouquet, (x, y, column, row) =>
-        leavesAt(x, y, cellNoise[(row * columns + column) % cellNoise.length]) >= scattered);
-      // The seeds, in the spiral real sunflowers use.
-      const scale = bouquet.canvas.width / VIEW.across;
-      FLOWERS.forEach((flower, i) => {
-        const shown = seedsIn(i);
-        for (let n = 0; n < shown; n++) {
-          const far = Math.sqrt((n + 0.5) / SEEDS) * flower.radius * 0.45, angle = n * 2.39996;
-          const size = Math.max(1, scale * 0.42);
-          pen.fillStyle = n > SEEDS * 0.6 ? "#c98a3c" : "#8a5524";
-          pen.fillRect((flower.x + Math.cos(angle) * far) * scale - size / 2, (flower.y + Math.sin(angle) * far) * scale - size / 2, size, size);
-        }
-      });
-      bouquet.stale = false;
-    }
-
-    // Seeds fill in as a flower opens and leave as it scatters.
-    const remains = (i) => clamp((i + 1) - scattered * FLOWERS.length);
-    const seedsIn = (i) => Math.round(SEEDS * clamp(FLOWERS[i].open * 1.4 - 0.4) * remains(i));
-
-    function renderSun() {
-      const across = 40, cells = 30;
-      toCharacters(sun, across, across, cells, cells, (pen) => {
-        pen.translate(20, 20);
-        for (let i = 0; i < 12; i++) {
-          pen.save();
-          pen.rotate((i / 12) * Math.PI * 2);
-          const reach = (i % 2 ? 15.5 : 19) + Math.sin(sunFrame * 0.5 + i * 2.1) * 0.9;
-          for (let far = 10.6; far < reach; far += 1.3) { // softer towards the end
-            pen.fillStyle = `rgb(255 ${Math.round(200 - far * 3)} 70 / ${1 - ((far - 10.6) / (reach - 10.6)) * 0.62})`;
-            pen.fillRect(far, -0.85, 1.3, 1.7);
-          }
-          pen.restore();
-        }
-        for (const [radius, color] of [[8.8, "#ff9e1f"], [7, "#ffc23a"], [4.6, "#ffe489"]]) {
-          pen.fillStyle = color;
-          pen.beginPath();
-          pen.arc(0, 0, radius, 0, Math.PI * 2);
-          pen.fill();
-        }
-      }, () => true);
-      sun.stale = false;
-    }
-
-    function stepScene(dt) {
-      stepGreeting(dt);
-      if (mode === "greeting") return;
-      if (grown < 1) {
-        grown = Math.min(1, grown + (dt / GROW_TIME) * (clock < 0 ? 1 : 3)); // hurries after an early click
-        FLOWERS.forEach((flower, i) => {
-          const before = flower.open;
-          const linear = clamp((grown - flower.starts) / 0.28);
-          flower.open = 1 - (1 - linear) ** 3;
-          if (before < 1 && flower.open === 1) pollen(i, 16, 120);
-        });
-        bouquet.stale = true;
-      }
-      if (clock > SCATTER_AT && scattered < 1) {
-        scattered = Math.min(1, (clock - SCATTER_AT) / SCATTER_TIME);
-        bouquet.stale = true;
-      }
-      sunAngle += (SUN_HIGH - sunAngle) * (1 - Math.exp(-1.1 * dt));
-    }
-
-    function drawScene() {
-      drawGreeting();
-      const shown = 1 - smooth(view);
-      if (mode === "greeting" && (!shown || !grown)) return;
-      // While it changes, the bouquet is redrawn at most 24 times a second.
-      if (bouquet.stale && (Math.floor(time * 24) !== artFrame || !bouquet.cells.length)) {
-        artFrame = Math.floor(time * 24);
-        renderBouquet();
-      }
-      const frame = Math.floor(time * 6);
-      if (sun.stale || frame !== sunFrame) {
-        sunFrame = frame;
-        renderSun();
-      }
-      // The angle lifts the sun: 0 degrees is mid-screen, 35 is its place at the upper left.
-      const lift = sunAngle / SUN_HIGH;
-      sun.x = Math.max(width * 0.13, sun.wide * 0.56) - sun.wide / 2;
-      sun.y = height * 0.5 + (Math.max(height * 0.14, sun.tall * 0.62) - height * 0.5) * lift - sun.tall / 2;
-      context.globalAlpha = shown;
-      context.drawImage(sun.canvas, sun.x, sun.y, sun.wide, sun.tall);
-      if (scattered < 1) context.drawImage(bouquet.canvas, bouquet.x, bouquet.y, bouquet.wide, bouquet.tall);
-      context.globalAlpha = 1;
-    }
-
-    /* ----- The greeting -----
-       A puffed 3D heart covered in rows of the greeting. Each phrase is drawn once
-       as a whole string, so its Arabic letters stay joined, and that picture is
-       then bent over the heart in thin slices. */
-    const GREETING_FONT = '"IBM Plex Sans Arabic", "Cairo", system-ui, sans-serif';
-    const TINTS = ["#ffd079", "#fff3da", "#f6a9b4", "#f0b04e"]; // gold, ivory, rose, deep gold
-    const ROW_SIZES = [0.11, 0.17, 0.09, 0.135, 0.21, 0.1, 0.155, 0.085];
-    const SLICES = 5, FAR = 3.6; // FAR: distance of the viewer, in heart sizes
-    let phrases = [], pictures = null; // pictures[tint][size], from large to small
-    let view = 0, bursting = 0, hover = 0; // view: 0 is the bouquet, 1 the greeting
-    const pointer = { x: 0, y: 0, over: false, turnX: 0, turnY: 0 };
-
-    // Above 0 inside the heart, 1 in the middle.
-    const inHeart = (x, y) => 1 - x * x - y * y + Math.cbrt(x * x) * y;
-
-    // The stretches of a row that are inside the heart: two at the top, then one.
-    function heartSpans(y) {
-      const spans = [];
-      let from = null;
-      for (let x = -1.3; x <= 1.3; x += 0.005) {
-        const inside = inHeart(x, y) > 0;
-        if (inside && from === null) from = x;
-        if (!inside && from !== null) {
-          spans.push([from, x]);
-          from = null;
-        }
-      }
-      return spans;
-    }
-
-    function drawPictures() {
-      const pen = document.createElement("canvas").getContext("2d");
-      const font = (size) => `600 ${size}px ${GREETING_FONT}`;
-      pen.font = font(100);
-      const long = pen.measureText(GREETING).width / 100;
-      pictures = TINTS.map((tint) => [72, 36, 18].map((size) => {
-        const art = document.createElement("canvas").getContext("2d");
-        art.canvas.width = Math.ceil(size * long);
-        art.canvas.height = Math.ceil(size * 1.5);
-        art.font = font(size);
-        art.direction = "rtl";
-        art.textAlign = "center";
-        art.textBaseline = "alphabetic";
-        art.fillStyle = tint;
-        art.fillText(GREETING, art.canvas.width / 2, size * 1.02);
-        return art.canvas;
-      }));
-      // Fill both faces row by row. Phrases stretch a little so that rows end exactly on the edge.
-      phrases = [];
-      for (const face of [-1, 1]) {
-        let y = 1.235, row = face > 0 ? 0 : 3;
-        while (y > -1 && row < 80) {
-          const wanted = ROW_SIZES[row % ROW_SIZES.length];
-          const spans = heartSpans(y - wanted * 0.5);
-          const widest = Math.max(0, ...spans.map(([from, to]) => to - from));
-          const size = Math.max(0.05, Math.min(wanted, (widest / long) * 1.15));
-          for (const [from, to] of heartSpans(y - size * 0.5)) {
-            const count = Math.max(1, Math.round((to - from) / (size * long)));
-            const step = (to - from) / count;
-            if (step < size * long * 0.45) continue;
-            for (let i = 0; i < count; i++) {
-              phrases.push({
-                face, y: y - size * 0.5, size: size * 1.4, from: from + step * (i + 0.02), to: from + step * (i + 0.98),
-                tint: (row * 3 + i * 2 + (row >> 2)) % TINTS.length, row,
-                flyX: random(-0.5, 0.5), flyY: random(-0.5, 0.5), flyZ: random(-1.5, 2.4), late: random(0, 0.3), spotX: 0, spotY: 0,
-              });
-            }
-          }
-          y -= size * 1.12;
-          row++;
-        }
-      }
-    }
-
-    function stepGreeting(dt) {
-      if (pictures) view += (mode === "greeting" ? 1 : -1) * dt * 1.4;
-      view = clamp(view);
-      if (clock >= 0 && mode === "greeting") bursting = clamp(bursting + dt / 1.7);
-      const ease = 1 - Math.exp(-4 * dt);
-      hover += ((pointer.over && clock < 0 ? 1 : 0) - hover) * ease;
-      pointer.turnX += ((pointer.over ? pointer.x / width - 0.5 : 0) - pointer.turnX) * ease;
-      pointer.turnY += ((pointer.over ? pointer.y / height - 0.5 : 0) - pointer.turnY) * ease;
-    }
-
-    function drawGreeting() {
-      const shown = smooth(view);
-      if (!shown || bursting >= 1) return;
-      const ratio = context.canvas.width / width;
-      const scale = Math.min((height * 0.57) / 2.25, (width * 0.86) / 2.3) * (1 + 0.025 * Math.sin(time * 1.3) + 0.06 * hover);
-      const middleX = width / 2, middleY = height * 0.42;
-      const yaw = Math.sin(time * 0.55) * 0.52 + pointer.turnX * 0.5, pitch = Math.sin(time * 0.41 + 1) * 0.17 + pointer.turnY * 0.35;
-      const [cosYaw, sinYaw, cosPitch, sinPitch] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
-
-      for (const phrase of phrases) {
-        const { face, y, size, from, to, row } = phrase;
-        // Apart: 0 in place, 1 gone. Used by the click and when switching views.
-        const apart = Math.max(smooth((bursting * 1.3 - phrase.late)), (1 - shown) * 0.55);
-        if (apart >= 1) continue;
-        const centerX = (from + to) / 2;
-        // Phrases near the pointer lean away from it.
-        const awayX = middleX + centerX * scale - pointer.x, awayY = middleY - (y - 0.12) * scale - pointer.y;
-        const push = (hover * 0.16) / (1 + (awayX ** 2 + awayY ** 2) / (scale * 0.38) ** 2) / (Math.hypot(awayX, awayY) + 20);
-        const moveX = (centerX * 1.5 + phrase.flyX) * apart + awayX * push;
-        const moveY = ((y - 0.12) * 1.5 + phrase.flyY) * apart - awayY * push;
-        const moveZ = phrase.flyZ * apart;
-        const place = (px, py) => {
-          const depth = face * 0.56 * Math.sqrt(Math.max(0, inHeart(px, py))) + moveZ;
-          const x = px + moveX, up = py - 0.12 + moveY;
-          const turnedX = x * cosYaw + depth * sinYaw, back = depth * cosYaw - x * sinYaw;
-          const near = up * sinPitch + back * cosPitch;
-          const zoom = (scale * FAR) / Math.max(0.6, FAR - near);
-          return [middleX + turnedX * zoom, middleY - (up * cosPitch - back * sinPitch) * zoom, near];
-        };
-        const [spotX, spotY, near] = place(centerX, y);
-        phrase.spotX = spotX;
-        phrase.spotY = spotY;
-        // Nearer is brighter, and a slow wave of light runs down the rows.
-        const wave = 0.5 + 0.5 * Math.sin(time * 1.6 + row * 0.55 + centerX);
-        const light = face > 0 ? 0.62 + 0.3 * clamp(near + 0.3) + 0.16 * wave : 0.13 + 0.06 * wave;
-        context.globalAlpha = Math.min(1, light) * shown * (1 - apart);
-        const pixels = size * scale * ratio;
-        const art = pictures[phrase.tint][pixels > 54 ? 0 : pixels > 27 ? 1 : 2];
-        const slice = art.width / SLICES;
-        let left = [place(from, y + size / 2), place(from, y - size / 2)];
-        for (let i = 0; i < SLICES; i++) {
-          const x = from + ((to - from) * (i + 1)) / SLICES;
-          const right = [place(x, y + size / 2), place(x, y - size / 2)];
-          const [[x0, y0], [x1, y1]] = left, [x2, y2] = right[0];
-          context.setTransform(
-            ((x2 - x0) / slice) * ratio, ((y2 - y0) / slice) * ratio,
-            ((x1 - x0) / art.height) * ratio, ((y1 - y0) / art.height) * ratio, x0 * ratio, y0 * ratio);
-          const extra = i < SLICES - 1 ? 0.6 : 0; // a hair of overlap hides the seams
-          context.drawImage(art, i * slice, 0, slice + extra, art.height, 0, 0, slice + extra, art.height);
-          left = right;
-        }
-      }
-      context.setTransform(ratio, 0, 0, context.canvas.height / height, 0, 0);
-      context.globalAlpha = 1;
-    }
-
-    /* ----- Live numbers ----- */
-    const counters = [...document.querySelectorAll("#overlay [data-count]")];
-    function showCounts() {
-      const whole = (number) => number.toLocaleString("en-US");
-      const standing = FLOWERS.filter((flower, i) => flower.open === 1 && remains(i) > 0).length;
-      const values = {
-        state: grown < 1 ? "growing" : scattered >= 1 ? "scattered" : scattered > 0 ? "scattering" : "in bloom",
-        sunflowers: `${standing}/${FLOWERS.length}`,
-        seeds: whole(FLOWERS.reduce((sum, _, i) => sum + seedsIn(i), 0)),
-        sun: `${Math.round(sunAngle)}°`,
-        particles: whole(sparks.length + letters.length),
-        clock: `${time.toFixed(2).padStart(5, "0")}s`,
-        letters: whole((scattered < 1 ? bouquet.cells.length : 0) + sun.cells.length), // characters on screen
-      };
-      for (const counter of counters) {
-        const value = values[counter.dataset.count];
-        if (counter.textContent !== value) counter.textContent = value;
-      }
-    }
 
     /* ----- The year ----- */
     // Draws the year out of sight and returns an even spread of points inside it.
@@ -1153,11 +711,12 @@
       return spots;
     }
 
-    // Each spark leaves from the greeting or the bouquet, then a spring catches it at its place.
+    // Each spark falls in with the rain, then a spring catches it at its place.
     function igniteYear() {
       letters = sampleYear().map(({ homeX, homeY }) => ({
-        homeX, homeY, ...sourceSpot(),
-        vx: random(-60, 60) * unit, vy: random(-160, -40) * unit,
+        homeX, homeY,
+        x: homeX + random(-50, 50) * unit, y: homeY - random(60, 330) * unit,
+        vx: 0, vy: random(60, 130) * unit,
         wait: random(0, 0.75), age: 0, phase: random(0, 6.3), pace: random(3, 9),
         drop: random(0, 0.6), life: random(0.7, 1.7),
         color: pick([IVORY, GOLD, GOLD, GOLD, AMBER]), size: random(0.8, 1.5) * Math.max(0.8, unit),
@@ -1202,7 +761,6 @@
         clock += dt;
         while (cues.length && clock >= cues[0][0]) cues.shift()[1]();
       }
-      stepScene(dt);
       const alive = [];
       const current = sparks;
       sparks = []; // sparks made during this step collect here
@@ -1284,13 +842,12 @@
       context.globalAlpha = 1;
       context.fillStyle = "#000";
       context.fillRect(0, 0, width, height);
-      drawScene();
-      context.globalCompositeOperation = "lighter";
+      if (clock < 0) return;
+      context.globalCompositeOperation = "screen";
       glow.drawImage(ink.canvas, 0, 0, width, height);
       context.drawImage(ink.canvas, 0, 0, width, height);
-      context.globalAlpha = 0.5;
+      context.globalAlpha = 0.55;
       context.drawImage(glow.canvas, 0, 0, width, height);
-      showCounts();
     }
 
     function animate(now) {
@@ -1324,41 +881,20 @@
     addEventListener("resize", resize);
     document.addEventListener("visibilitychange", run);
     document.fonts.load("800 100px Inter", INTRO_YEAR).catch(() => {});
-    document.fonts.load(`500 12px "JetBrains Mono"`).then(() => { bouquet.stale = true; }, () => {});
-    // Draw the greeting once its font is here, or with a system font if that takes too long.
-    const greetingFont = document.fonts.load(`600 72px ${GREETING_FONT}`, GREETING);
-    Promise.race([greetingFont, new Promise((done) => setTimeout(done, 2500))]).catch(() => {}).then(drawPictures);
-    greetingFont.then(drawPictures, () => {});
     resize();
     run();
 
     return {
-      get mode() { return mode; },
-      setMode(next) { if (clock < 0) mode = next; },
-      point(x, y, over) { Object.assign(pointer, { x, y, over }); },
       start() {
-        // The greeting has no rockets to wait for, so it joins shortly before the year.
-        const greeting = mode === "greeting";
-        clock = greeting ? YEAR_AT - 1.3 : 0;
+        clock = 0;
         const around = (x, y, count) => () => crackle(width * x, height * y, count, 210);
         cues = [
-          ...(greeting ? [
-            [clock + 0.12, () => shell(width / 2, height * 0.42, 0.95, [ROSE, GOLD, IVORY, ROSE])],
-            [clock + 0.6, around(0.2, 0.24, 30)],
-            [clock + 0.85, around(0.8, 0.22, 30)],
-          ] : [
-            // One rocket for each of the ten sunflowers.
-            [0, () => launch(1, 0.5, 0.17, (x, y) => shell(x, y, 1, [PINK, GOLD, CYAN, VIOLET]))],
-            [1, () => launch(3, 0.2, 0.27, (x, y) => shell(x, y, 0.6, [MAGENTA, GOLD]))],
-            [1.35, () => launch(6, 0.8, 0.24, (x, y) => shell(x, y, 0.66, [CYAN, VIOLET]))],
-            [1.9, () => launch(7, 0.12, 0.5, (x, y) => shell(x, y, 0.42, [VIOLET, PINK]))],
-            [2.15, () => launch(9, 0.88, 0.48, (x, y) => shell(x, y, 0.42, [PINK, GOLD]))],
-            [2.8, () => launch(8, 0.5, 0.2, (x, y) => willow(x, y, 1))],
-            [3.2, () => launch(0, 0.22, 0.24, (x, y) => willow(x, y, 0.7))],
-            [3.4, () => launch(2, 0.78, 0.22, (x, y) => willow(x, y, 0.7))],
-            [3.9, () => launch(4, 0.34, 0.16, (x, y) => shell(x, y, 0.5, [MAGENTA, VIOLET]))],
-            [4.15, () => launch(5, 0.66, 0.15, (x, y) => shell(x, y, 0.5, [CYAN, PINK]))],
-          ]),
+          [0, () => launch(0.5, 0.33, (x, y) => shell(x, y, 1, [ICE, ROSE, AMBER, EMERALD]))],
+          [1.35, () => launch(0.24, 0.3, (x, y) => shell(x, y, 0.6, [ROSE, AMBER]))],
+          [1.75, () => launch(0.77, 0.26, (x, y) => shell(x, y, 0.66, [ICE, EMERALD]))],
+          [2.9, () => launch(0.5, 0.31, (x, y) => willow(x, y, 1.1))],
+          [3.4, () => launch(0.2, 0.26, (x, y) => willow(x, y, 0.75))],
+          [3.6, () => launch(0.8, 0.24, (x, y) => willow(x, y, 0.75))],
           [YEAR_AT, igniteYear],
           [YEAR_FORMED - 0.2, around(0.16, 0.2, 34)],
           [YEAR_FORMED + 0.5, around(0.85, 0.24, 34)],
@@ -1440,34 +976,12 @@
       onDone: reveal,
     });
 
-    // The small button that switches between the greeting and the sunflowers.
-    const toggle = $("intro-toggle");
-    function showMode() {
-      const greeting = intro.mode === "greeting";
-      overlay.classList.toggle("greeting", greeting);
-      toggle.textContent = greeting ? "Show the sunflowers" : "Show the greeting";
-    }
-    if (intro) {
-      $("overlay-greeting").textContent = GREETING;
-      showMode();
-      toggle.hidden = false;
-      toggle.addEventListener("click", () => {
-        intro.setMode(intro.mode === "greeting" ? "bouquet" : "greeting");
-        showMode();
-      });
-      overlay.addEventListener("pointermove", (event) => {
-        if (event.pointerType === "mouse") intro.point(event.clientX, event.clientY, true);
-      });
-      overlay.addEventListener("pointerleave", (event) => intro.point(event.clientX, event.clientY, false));
-    } else toggle.remove();
-
     overlay.addEventListener("click", () => {
       if (!startedAt) {
         startedAt = performance.now();
         onStart();
         if (!intro) return reveal();
         overlay.classList.add("playing");
-        toggle.remove();
         intro.start();
       } else if (performance.now() - startedAt > 400) reveal(); // a double-click shouldn't skip
     });
