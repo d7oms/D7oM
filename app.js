@@ -609,7 +609,6 @@
     const context = canvas.getContext("2d", { alpha: false });
     const layer = () => document.createElement("canvas").getContext("2d", { alpha: false });
     const ink = layer(), nearGlow = layer(), farGlow = layer();
-    const grain = makeGrain();
 
     let width, height, unit; // unit scales speeds and sizes to the screen
     let sparks = [], letters = [], smoke = [], flashes = [], petals = [];
@@ -622,19 +621,6 @@
     const random = (low, high) => low + Math.random() * (high - low);
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
     const amount = (count) => Math.round(count * detail);
-
-    function makeGrain() {
-      const tile = document.createElement("canvas");
-      tile.width = tile.height = 160;
-      const pen = tile.getContext("2d");
-      const pixels = pen.createImageData(160, 160);
-      for (let i = 0; i < pixels.data.length; i += 4) {
-        pixels.data.fill(Math.random() ** 3 * 255, i, i + 3);
-        pixels.data[i + 3] = 255;
-      }
-      pen.putImageData(pixels, 0, 0);
-      return context.createPattern(tile, "repeat");
-    }
 
     function resize() {
       const moved = width !== innerWidth || height !== innerHeight;
@@ -952,8 +938,10 @@
       const less = Math.floor(fadeDebt);
       fadeDebt -= less;
       if (less) {
-        ink.globalCompositeOperation = "difference";
         ink.fillStyle = `rgb(${less} ${less} ${less})`;
+        ink.globalCompositeOperation = "lighten"; // so that black ends at exactly 0
+        ink.fillRect(0, 0, width, height);
+        ink.globalCompositeOperation = "difference";
         ink.fillRect(0, 0, width, height);
       }
 
@@ -986,7 +974,7 @@
 
       context.globalCompositeOperation = "source-over";
       context.globalAlpha = 1;
-      context.fillStyle = "#060606";
+      context.fillStyle = "#050505";
       context.fillRect(0, 0, width, height);
       if (clock >= 0) drawPetals();
       context.globalCompositeOperation = "screen";
@@ -1001,15 +989,6 @@
         context.globalAlpha = 0.75;
         context.drawImage(farGlow.canvas, 0, 0, width, height);
       }
-
-      // Film grain, reshuffled about 15 times a second.
-      const shake = Math.floor(time * 15);
-      const shiftX = (shake * 71) % 160, shiftY = (shake * 113) % 160;
-      context.globalAlpha = 0.06;
-      context.fillStyle = grain;
-      context.translate(-shiftX, -shiftY);
-      context.fillRect(0, 0, width + 160, height + 160);
-      context.translate(shiftX, shiftY);
     }
 
     function animate(now) {
