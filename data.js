@@ -50,7 +50,7 @@ const SITE_DATA = {
       copy: "",
     },
     {
-      title: "SHRF Minecraft Server",
+      title: "Minecraft Server",
       description: "My Minecraft server.",
       icon: "cube",
       url: "",
