@@ -547,24 +547,28 @@
   }
 
   /* ---------- Intro ----------
-     A line-drawn flower bud waits on pure black. On click it blooms, its petal
-     tips fly off as firework trails, some of those burst into calm willows, and
-     fine sparks gather into the year, then fall away as the title fades in.
+     A sunflower bouquet and a sun, drawn as small colored characters, grow on
+     pure black. On click every sunflower fires a rocket, then the characters
+     scatter and gather into the year, which falls away as the title fades in.
      Sparks are drawn onto "ink", a black layer that slowly fades, so everything
-     that moves leaves a thin trail. The flower is redrawn fresh every frame. */
+     that moves leaves a trail. A small copy of ink, added on top, is their glow.
+     The numbers on screen are read from this state on every frame. */
   const INTRO_YEAR = "2027";
 
   function createIntro({ onTitle, onDone }) {
     // The show, in seconds from the click.
-    const RELEASE = 2.3; // the flower is fully open and lets go
-    const YEAR_AT = 4.3;
+    const SCATTER_AT = 5.6; // the bouquet comes apart, flower by flower
+    const SCATTER_TIME = 1.7;
+    const YEAR_AT = 6.2;
     const YEAR_FORMED = YEAR_AT + 1.5;
-    const YEAR_ENDS = YEAR_FORMED + 2.7;
-    const TITLE_AT = YEAR_ENDS + 1.4;
+    const YEAR_ENDS = YEAR_FORMED + 2.5;
+    const TITLE_AT = YEAR_ENDS + 1.5;
     const END = TITLE_AT + 4; // the title takes about 2.7 to settle and shimmer
 
-    const WHITE = "255 255 255", IVORY = "255 242 214", CHAMPAGNE = "240 208 146";
-    const TONES = [CHAMPAGNE, IVORY, WHITE];
+    const IVORY = "255 240 205", GOLD = "255 196 92", AMBER = "255 146 48";
+    const CYAN = "84 226 255", PINK = "255 122 178", MAGENTA = "255 62 190", VIOLET = "160 108 255";
+    const EMBER = "214 92 30";
+    const GOLDS = [IVORY, GOLD, GOLD, AMBER];
 
     const canvas = $("intro");
     const context = canvas.getContext("2d", { alpha: false });
@@ -601,6 +605,7 @@
       }
       ink.drawImage(trails, 0, 0, width, height);
       ink.lineCap = "round";
+      placeScene();
       if (moved && letters.length) {
         const spots = sampleYear();
         letters.forEach((letter, i) => Object.assign(letter, spots[i % spots.length]));
@@ -611,164 +616,358 @@
     function spark(x, y, vx, vy, options) {
       const made = {
         x, y, fromX: x, fromY: y, vx, vy, age: 0,
-        life: 1, drag: 1.8, gravity: 110, size: 1.3, color: IVORY, twinkle: 0.12,
+        life: 1, drag: 1.8, gravity: 110, size: 1.3, color: GOLD, late: AMBER, twinkle: 0.5,
         ...options,
       };
       sparks.push(made);
       return made;
     }
 
-    // A calm round burst: evenly spread thin strands that open, droop and fade.
-    function willow(x, y, size) {
-      const count = amount(150 * size), turn = random(0, Math.PI * 2);
+    // Sends count sparks out as a sphere. Seen from the front, so many overlap in the middle.
+    function sphere(count, speed, make) {
       for (let i = 0; i < count; i++) {
-        const depth = 1 - (2 * i + 1) / count;
-        const angle = turn + i * 2.39996; // golden angle: no gaps, no clumps
-        const speed = Math.sqrt(1 - depth * depth) * 360 * size * unit * random(0.94, 1.04);
-        spark(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed - 25 * unit, {
-          color: TONES[i % 3], life: random(2.2, 3.6), size: random(0.8, 1.2), drag: 1.35, gravity: 62, soft: true,
-        });
+        const depth = random(-1, 1);
+        const angle = random(0, Math.PI * 2);
+        const flat = Math.sqrt(1 - depth * depth) * speed * random(0.9, 1.06) * unit;
+        make(Math.cos(angle) * flat, Math.sin(angle) * flat, angle, i);
       }
     }
 
-    const ember = (x, y) => spark(x, y, random(-10, 10) * unit, random(0, 24) * unit,
-      { color: CHAMPAGNE, life: random(0.5, 1.3), size: 0.8, gravity: 60 });
+    // Fires a rocket from a sunflower to a spot given as a share of the screen.
+    function launch(flower, x, y, burst) {
+      const from = flowerSpot(flower);
+      const rise = Math.max(height * 0.06, from.y - height * y);
+      const gravity = rise * 1.25, drag = 0.5;
+      // Find the starting speed that runs out right at the target height.
+      let low = 0, high = rise * 6;
+      for (let i = 0; i < 18; i++) {
+        const middle = (low + high) / 2;
+        let speed = middle, climbed = 0;
+        while (speed > 0) {
+          speed -= (gravity + speed * drag) / 60;
+          climbed += speed / 60;
+        }
+        if (climbed < rise) low = middle; else high = middle;
+      }
+      spark(from.x, from.y, (x * width - from.x) / 1.1, -high, {
+        rocket: burst, life: 9, drag, gravity: gravity / unit, size: 2.4, color: IVORY, late: IVORY, twinkle: 0,
+      });
+      pollen(flower, 34, 230);
+    }
 
-    /* ----- The flower ----- */
-    const RINGS = [
-      { count: 13, length: 1, width: 0.17, delay: 0 },
-      { count: 10, length: 0.62, width: 0.13, delay: 0.3 },
-    ];
-    // Outer petals whose trail ends in a burst: where (share of the screen) and how big.
-    const BURSTS = new Map([
-      [0, { x: 0.5, y: 0.17, size: 0.8, flight: 1.5 }],
-      [-2, { x: 0.2, y: 0.25, size: 1, flight: 1.1 }], [2, { x: 0.8, y: 0.25, size: 1, flight: 1.1 }],
-      [-4, { x: 0.16, y: 0.7, size: 0.7, flight: 1.9 }], [4, { x: 0.84, y: 0.7, size: 0.7, flight: 1.9 }],
-    ]);
+    // A puff of golden sparks from the head of a sunflower.
+    function pollen(flower, count, speed) {
+      const { x, y } = flowerSpot(flower);
+      sphere(amount(count), speed, (vx, vy) =>
+        spark(x, y, vx, vy, { color: pick(GOLDS), life: random(0.4, 1), size: 1.1, drag: 2.4 }));
+    }
+
+    // The big round shell: gold heart, colored rim, and satellites that pop at the edge.
+    function shell(x, y, size, colors) {
+      const turn = random(0, Math.PI * 2);
+      sphere(amount(400 * size), 560 * size, (vx, vy, angle) => {
+        const sector = Math.floor(((angle + turn) / (Math.PI * 2)) * colors.length * 2 + random(-1, 1) + colors.length * 2);
+        spark(x, y, vx, vy, { color: colors[sector % colors.length], late: GOLD, life: random(1.5, 2.6), size: random(1.1, 1.8) });
+      });
+      sphere(amount(190 * size), 300 * size, (vx, vy) =>
+        spark(x, y, vx * random(0.4, 1), vy * random(0.4, 1), { color: pick(GOLDS), life: random(1.2, 2.2) }));
+      const satellites = Math.round(11 * size);
+      for (let i = 0; i < satellites; i++) {
+        const angle = turn + ((i + random(-0.2, 0.2)) / satellites) * Math.PI * 2;
+        const speed = 620 * size * unit;
+        spark(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, { color: IVORY, size: 1.8, life: random(0.6, 1.05), twinkle: 0, pops: true });
+      }
+    }
+
+    function crackle(x, y, count = 26, speed = 170) {
+      const color = pick([GOLD, PINK, MAGENTA, VIOLET, CYAN]);
+      sphere(amount(count), speed, (vx, vy) =>
+        spark(x, y, vx * random(0.5, 1), vy * random(0.5, 1), { color, life: random(0.5, 1.25), size: 1.1, drag: 2.6, twinkle: 0.9 }));
+    }
+
+    // Golden rain: slow, heavy sparks that arch over and hang on the way down.
+    function willow(x, y, size) {
+      sphere(amount(330 * size), 400 * size, (vx, vy) =>
+        spark(x, y, vx * random(0.55, 1), vy * random(0.55, 1) - 40 * unit, {
+          color: pick(GOLDS), late: pick([GOLD, AMBER]), life: random(2.8, 4.6), size: random(1, 1.7),
+          drag: 1.15, gravity: 105, twinkle: 0.45, sheds: 1.3,
+        }));
+    }
+
+    const ember = (x, y, options) => spark(x, y, random(-12, 12) * unit, random(0, 30) * unit,
+      { color: pick([GOLD, AMBER]), late: EMBER, life: random(0.5, 1.4), size: 0.9, gravity: 70, twinkle: 0.8, ...options });
+
+    /* ----- The bouquet and the sun ----- */
+    // Drawn small as shapes, then every pixel becomes a colored character.
+    const SEEDS = 144; // in each sunflower
+    const GROW_TIME = 3.4; // seconds for the whole bouquet to open
+    const SUN_HIGH = 35; // degrees, where the sun comes to rest
+    const VIEW = { across: 104, tall: 112, rows: 84 };
+    const FLOWERS = [ // x, y, radius: back row, middle row, front row
+      [29, 24, 14], [51, 15, 14.5], [73, 23, 14],
+      [15, 42, 13.5], [39, 37, 14.5], [64, 36, 14.5], [89, 42, 13.5],
+      [27, 58, 14], [52, 56, 15.5], [77, 58, 14],
+    ].map(([x, y, radius], i) => ({ x, y, radius, open: 0, starts: 0.08 + i * 0.07 }));
+    const RAMP = ".:-=+*o%#@";
     const clamp = (value) => Math.min(1, Math.max(0, value));
-    const smooth = (value) => clamp(value) ** 2 * (3 - 2 * clamp(value));
-    const mix = (from, to, share) => from + (to - from) * share;
 
-    // Where the flower stands: a bud above the text, a full bloom mid-screen.
-    function flowerPlace() {
-      const open = smooth(clock / RELEASE);
-      const breath = Math.sin(time * 1.5) * (1 - open);
-      const bud = Math.min(height * 0.25, width * 0.5, 230);
-      return {
-        x: width / 2,
-        y: mix(height / 2 - Math.max(34, height * 0.055), height * 0.46, open),
-        reach: mix(bud, Math.min(width * 0.4, height * 0.33), open) * (1 + 0.018 * breath),
-        light: mix(0.82 + 0.12 * breath, 1, open),
-      };
+    const picture = () => ({ canvas: document.createElement("canvas"), cells: [], stale: true, x: 0, y: 0, wide: 0, tall: 0 });
+    const bouquet = picture(), sun = picture();
+    let grown = 0, scattered = 0, sunAngle = 12, sunFrame = -1, artFrame = -1; // grown and scattered run from 0 to 1
+
+    function placeScene() {
+      const tall = Math.min(height * 0.6, (width * 0.94 * VIEW.tall) / VIEW.across);
+      Object.assign(bouquet, { tall, wide: (tall * VIEW.across) / VIEW.tall, stale: true });
+      bouquet.x = (width - bouquet.wide) / 2;
+      bouquet.y = height * 0.43 - tall / 2;
+      sun.wide = sun.tall = Math.min(230, width * 0.32, height * 0.3);
+      sun.stale = true;
     }
 
-    // The middle line of one petal, from its base (0) to its tip (1).
-    // In the bud, petals bulge outwards and meet at the top. As it blooms,
-    // each one swings to its own direction and the tip follows the body.
-    function petalSpine(ring, n, place) {
-      const { count, length, delay } = ring;
-      const middle = (count - 1) / 2;
-      const target = ((n - middle) / count) * Math.PI * 2, side = (n - middle) / middle;
-      const passed = clock - delay;
-      const body = mix(side * 0.62, target, smooth(passed / (RELEASE - 0.55)));
-      const tip = mix(side * 0.2, target, smooth((passed - 0.15) / (RELEASE - 0.5)));
-      const reach = place.reach * length;
-      const bendX = Math.sin(body) * reach * 0.55, bendY = -Math.cos(body) * reach * 0.55;
-      const tipX = Math.sin(tip) * reach, tipY = -Math.cos(tip) * reach;
-      return (t) => {
-        const a = 2 * t * (1 - t), b = t * t;
-        return [place.x + bendX * a + tipX * b, place.y + bendY * a + tipY * b];
-      };
+    // Where a sunflower's head is on the screen.
+    function flowerSpot(i) {
+      const scale = bouquet.tall / VIEW.tall;
+      return { x: bouquet.x + FLOWERS[i].x * scale, y: bouquet.y + FLOWERS[i].y * scale };
     }
 
-    function drawFlower() {
-      const gone = smooth((clock - RELEASE) / 0.9); // petals dissolve from the base outwards
-      if (gone >= 1) return;
-      const place = flowerPlace(), POINTS = 22;
-      const open = smooth(clock / RELEASE);
-      const tint = context.createRadialGradient(place.x, place.y, 0, place.x, place.y, place.reach);
-      tint.addColorStop(0, `rgb(${CHAMPAGNE} / 0.25)`);
-      tint.addColorStop(0.5, `rgb(${CHAMPAGNE})`);
-      tint.addColorStop(1, `rgb(${WHITE})`);
-      context.globalCompositeOperation = "lighter";
-      context.lineJoin = context.lineCap = "round";
-      context.strokeStyle = tint;
-      RINGS.forEach((ring, inner) => {
-        const shown = inner ? smooth((clock - 0.4) / 1.1) : 1;
-        if (!shown) return;
-        // The bud is every other petal; the rest appear as it opens.
-        for (const extra of inner ? [0] : [0, 1]) {
-          const lines = new Path2D(), veins = new Path2D();
-          for (let n = extra; n < ring.count; n += inner ? 1 : 2) {
-            const at = petalSpine(ring, n, place);
-            const wide = place.reach * ring.length * ring.width * mix(1.05, 1, open);
-            const left = [], right = [];
-            for (let i = 0; i <= POINTS; i++) {
-              const t = mix(gone, 1, i / POINTS);
-              const [x, y] = at(t), [aheadX, aheadY] = at(t + 0.01);
-              const steep = Math.hypot(aheadX - x, aheadY - y) || 1;
-              const half = wide * Math.sin(Math.PI * t ** 1.25) ** 0.9 || 0; // widest past the middle, pointed tip
-              left.push([x - ((aheadY - y) / steep) * half, y + ((aheadX - x) / steep) * half]);
-              right.push([x + ((aheadY - y) / steep) * half, y - ((aheadX - x) / steep) * half]);
-            }
-            for (const edge of [left, right]) edge.forEach(([x, y], i) => (i ? lines.lineTo(x, y) : lines.moveTo(x, y)));
-            for (let i = 0; i <= 10; i++) veins[i ? "lineTo" : "moveTo"](...at(mix(Math.max(0.12, gone), 0.8, i / 10)));
-          }
-          const light = place.light * shown * (1 - gone) * (extra ? smooth(clock / 0.9) : 1);
-          for (const [path, thickness, strength] of [[lines, 5, 0.07], [lines, 1.1, 0.8], [veins, 0.7, 0.3 * open]]) {
-            context.lineWidth = thickness;
-            context.globalAlpha = light * strength;
-            context.stroke(path);
-          }
-        }
-      });
-      // Tips light up just before they let go.
-      const lit = smooth((clock - RELEASE + 0.8) / 0.8) * (1 - gone);
-      if (lit) {
-        context.fillStyle = `rgb(${WHITE})`;
-        for (const ring of RINGS) {
-          for (let n = 0; n < ring.count; n++) {
-            const [x, y] = petalSpine(ring, n, place)(1);
-            for (const [size, strength] of [[5, 0.12], [1.7, 1]]) {
-              context.globalAlpha = lit * strength;
-              context.beginPath();
-              context.arc(x, y, size, 0, Math.PI * 2);
-              context.fill();
-            }
-          }
+    function bouquetSpot() {
+      if (!bouquet.cells.length) return { x: width / 2, y: height / 2 };
+      const { x, y } = pick(bouquet.cells);
+      return { x: bouquet.x + x, y: bouquet.y + y };
+    }
+
+    // The part of the bouquet that leaves first is flower 0, then 1, and so on.
+    function leavesAt(x, y, noise) {
+      let owner = -1;
+      FLOWERS.forEach((flower, i) => { if (Math.hypot(x - flower.x, y - flower.y) < flower.radius) owner = i; });
+      return owner < 0 ? noise : (owner + noise) / FLOWERS.length;
+    }
+
+    // Turns a painting into characters. keep(x, y, column, row) says if a cell still shows.
+    function toCharacters(target, across, tall, columns, rows, paint, keep) {
+      const ratio = context.canvas.width / width;
+      const small = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      small.canvas.width = columns;
+      small.canvas.height = rows;
+      small.scale(columns / across, rows / tall);
+      paint(small);
+      const { data } = small.getImageData(0, 0, columns, rows);
+      target.canvas.width = Math.ceil(target.wide * ratio);
+      target.canvas.height = Math.ceil(target.tall * ratio);
+      const pen = target.canvas.getContext("2d");
+      const cell = target.canvas.width / columns;
+      pen.font = `500 ${cell * 1.35}px "JetBrains Mono", ui-monospace, monospace`;
+      pen.textAlign = "center";
+      pen.textBaseline = "middle";
+      target.cells = [];
+      for (let row = 0; row < rows; row++) {
+        for (let column = 0; column < columns; column++) {
+          const at = (row * columns + column) * 4, solid = data[at + 3] / 255;
+          if (solid < 0.3 || !keep((column + 0.5) * across / columns, (row + 0.5) * tall / rows, column, row)) continue;
+          const [r, g, b] = [data[at], data[at + 1], data[at + 2]];
+          const x = (column + 0.5) * cell, y = (row + 0.5) * cell;
+          const bright = ((r * 0.35 + g * 0.5 + b * 0.15) / 255) * solid;
+          pen.fillStyle = `rgb(${r} ${g} ${b} / ${0.55 * solid})`;
+          pen.fillRect(x - cell * 0.44, y - cell * 0.44, cell * 0.88, cell * 0.88);
+          pen.fillStyle = `rgb(${Math.min(255, r * 1.15 + 14)} ${Math.min(255, g * 1.15 + 10)} ${b} / ${0.5 + 0.5 * solid})`;
+          pen.fillText(RAMP[Math.min(RAMP.length - 1, Math.floor(bright * 1.25 * RAMP.length))], x, y);
+          target.cells.push({ x: x / ratio, y: y / ratio });
         }
       }
+      return pen;
     }
 
-    // Sends a trail from a petal tip so that it reaches its goal after "flight" seconds.
-    function trail(x, y, toX, toY, flight, options) {
-      const drag = 1.5, push = drag / (1 - Math.exp(-drag * flight));
-      spark(x, y, (toX - x) * push, (toY - y) * push, { drag, gravity: 0, life: flight, still: true, twinkle: 0, ...options });
+    function shape(pen, color, points) {
+      pen.fillStyle = color;
+      pen.beginPath();
+      points.forEach(([x, y], i) => (i ? pen.lineTo(x, y) : pen.moveTo(x, y)));
+      pen.fill();
     }
 
-    // Every petal tip becomes a fan of fine trails, mirrored left and right.
-    function releaseFlower() {
-      const place = flowerPlace();
-      RINGS.forEach((ring, inner) => {
-        const middle = (ring.count - 1) / 2;
-        for (let n = 0; n < ring.count; n++) {
-          const [x, y] = petalSpine(ring, n, place)(1);
-          const direction = ((n - middle) / ring.count) * Math.PI * 2;
-          const burst = inner ? null : BURSTS.get(n - middle);
-          if (burst) {
-            trail(x, y, burst.x * width, burst.y * height, burst.flight,
-              { size: 1.7, color: IVORY, steady: true, bursts: burst.size });
-          }
-          for (let i = -3; i <= 3; i++) {
-            if (burst && !i) continue;
-            const angle = direction + i * (inner ? 0.07 : 0.05);
-            const far = (inner ? 0.3 : 0.47) * (1 - 0.09 * Math.abs(i));
-            trail(x, y, width / 2 + Math.sin(angle) * Math.max(width, place.reach * 3.4) * far, place.y - Math.cos(angle) * height * far,
-              (inner ? 1.4 : 1.8) - 0.15 * Math.abs(i),
-              { size: i ? 0.8 : 1.4, color: TONES[(Math.abs(i) + 1) % 3], gravity: 14 });
-          }
+    function leaf(pen, x, y, turn, length, color) {
+      pen.save();
+      pen.translate(x, y);
+      pen.rotate(turn);
+      pen.fillStyle = color;
+      pen.beginPath();
+      pen.moveTo(0, 0);
+      pen.quadraticCurveTo(length * 0.5, -length * 0.34, length, 0);
+      pen.quadraticCurveTo(length * 0.5, length * 0.34, 0, 0);
+      pen.fill();
+      pen.restore();
+    }
+
+    function paintFlower(pen, { x, y, radius, open }) {
+      if (open <= 0) return;
+      const size = radius * (0.35 + 0.65 * open);
+      for (const [count, reach, turn, tones] of [
+        [12, 1.04, 0.26, ["#ec9a08", "#d98404"]],
+        [12, 0.94, 0, ["#ffd036", "#ffb914"]],
+      ]) {
+        for (let i = 0; i < count; i++) {
+          pen.save();
+          pen.translate(x, y);
+          pen.rotate(turn + (i / count) * Math.PI * 2);
+          pen.fillStyle = tones[i % 2];
+          pen.beginPath();
+          pen.moveTo(size * 0.25, 0);
+          pen.quadraticCurveTo(size * 0.68, -size * 0.3 * open, size * reach, 0);
+          pen.quadraticCurveTo(size * 0.68, size * 0.3 * open, size * 0.25, 0);
+          pen.fill();
+          pen.strokeStyle = "#7a4204"; // dark edges keep the petals apart
+          pen.lineWidth = 0.4;
+          pen.stroke();
+          pen.restore();
+        }
+      }
+      pen.fillStyle = "#5a2f12";
+      pen.beginPath();
+      pen.arc(x, y, size * 0.46, 0, Math.PI * 2);
+      pen.fill();
+      pen.fillStyle = "#2e1507";
+      pen.beginPath();
+      pen.arc(x, y, size * 0.3, 0, Math.PI * 2);
+      pen.fill();
+    }
+
+    function paintBouquet(pen) {
+      const up = clamp(grown * 4); // stems and paper come first
+      pen.save();
+      pen.beginPath();
+      pen.rect(0, VIEW.tall * (1 - up), VIEW.across, VIEW.tall);
+      pen.clip();
+      pen.lineCap = "round";
+      FLOWERS.forEach(({ x, y }, i) => {
+        pen.strokeStyle = i % 2 ? "#2f7d32" : "#3f9a3c";
+        pen.lineWidth = 2.2;
+        pen.beginPath();
+        pen.moveTo(x, y);
+        pen.quadraticCurveTo(52 + (x - 52) * 0.45, 72, 52, 91);
+        pen.lineTo(52 - (x - 52) * 0.24, 111);
+        pen.stroke();
+      });
+      for (const [x, y, turn, length] of [[24, 66, 2.75, 21], [80, 66, 0.4, 21], [20, 32, -2.5, 15], [84, 30, -0.6, 15], [40, 52, -2.2, 15], [65, 52, -0.9, 15], [30, 70, 2.3, 16], [74, 70, 0.8, 16]]) {
+        leaf(pen, x, y, turn, length, "#2f8a36");
+      }
+      // Wrapping paper: two folds, a lighter lip, then the ribbon and its bow.
+      shape(pen, "#a98458", [[23, 67], [52, 76], [81, 67], [58, 92], [46, 92]]);
+      shape(pen, "#d8b98a", [[23, 67], [56, 80], [52, 92], [46, 92]]);
+      shape(pen, "#f0dcb6", [[23, 67], [56, 80], [55, 83], [26, 71]]);
+      shape(pen, "#a98458", [[47, 95], [57, 95], [66, 106], [38, 106]]);
+      shape(pen, "#e0476f", [[44.5, 89], [59.5, 89], [59.5, 95.5], [44.5, 95.5]]);
+      shape(pen, "#ff7d9c", [[52, 92], [37, 85], [35, 97]]);
+      shape(pen, "#ff7d9c", [[52, 92], [67, 85], [69, 97]]);
+      shape(pen, "#e0476f", [[50, 94], [41, 108], [45.5, 109], [53, 95]]);
+      shape(pen, "#e0476f", [[54, 94], [63, 108], [58.5, 109], [51, 95]]);
+      pen.restore();
+      FLOWERS.forEach((flower) => paintFlower(pen, flower));
+    }
+
+    const cellNoise = Array.from({ length: 9973 }, Math.random);
+
+    function renderBouquet() {
+      const columns = Math.round((VIEW.rows * VIEW.across) / VIEW.tall);
+      const pen = toCharacters(bouquet, VIEW.across, VIEW.tall, columns, VIEW.rows, paintBouquet, (x, y, column, row) =>
+        leavesAt(x, y, cellNoise[(row * columns + column) % cellNoise.length]) >= scattered);
+      // The seeds, in the spiral real sunflowers use.
+      const scale = bouquet.canvas.width / VIEW.across;
+      FLOWERS.forEach((flower, i) => {
+        const shown = seedsIn(i);
+        for (let n = 0; n < shown; n++) {
+          const far = Math.sqrt((n + 0.5) / SEEDS) * flower.radius * 0.45, angle = n * 2.39996;
+          const size = Math.max(1, scale * 0.42);
+          pen.fillStyle = n > SEEDS * 0.6 ? "#c98a3c" : "#8a5524";
+          pen.fillRect((flower.x + Math.cos(angle) * far) * scale - size / 2, (flower.y + Math.sin(angle) * far) * scale - size / 2, size, size);
         }
       });
+      bouquet.stale = false;
+    }
+
+    // Seeds fill in as a flower opens and leave as it scatters.
+    const remains = (i) => clamp((i + 1) - scattered * FLOWERS.length);
+    const seedsIn = (i) => Math.round(SEEDS * clamp(FLOWERS[i].open * 1.4 - 0.4) * remains(i));
+
+    function renderSun() {
+      const across = 40, cells = 30;
+      toCharacters(sun, across, across, cells, cells, (pen) => {
+        pen.translate(20, 20);
+        for (let i = 0; i < 12; i++) {
+          pen.save();
+          pen.rotate((i / 12) * Math.PI * 2);
+          const reach = (i % 2 ? 15.5 : 19) + Math.sin(sunFrame * 0.5 + i * 2.1) * 0.9;
+          for (let far = 10.6; far < reach; far += 1.3) { // softer towards the end
+            pen.fillStyle = `rgb(255 ${Math.round(200 - far * 3)} 70 / ${1 - ((far - 10.6) / (reach - 10.6)) * 0.62})`;
+            pen.fillRect(far, -0.85, 1.3, 1.7);
+          }
+          pen.restore();
+        }
+        for (const [radius, color] of [[8.8, "#ff9e1f"], [7, "#ffc23a"], [4.6, "#ffe489"]]) {
+          pen.fillStyle = color;
+          pen.beginPath();
+          pen.arc(0, 0, radius, 0, Math.PI * 2);
+          pen.fill();
+        }
+      }, () => true);
+      sun.stale = false;
+    }
+
+    function stepScene(dt) {
+      if (grown < 1) {
+        grown = Math.min(1, grown + (dt / GROW_TIME) * (clock < 0 ? 1 : 3)); // hurries after an early click
+        FLOWERS.forEach((flower, i) => {
+          const before = flower.open;
+          const linear = clamp((grown - flower.starts) / 0.28);
+          flower.open = 1 - (1 - linear) ** 3;
+          if (before < 1 && flower.open === 1) pollen(i, 16, 120);
+        });
+        bouquet.stale = true;
+      }
+      if (clock > SCATTER_AT && scattered < 1) {
+        scattered = Math.min(1, (clock - SCATTER_AT) / SCATTER_TIME);
+        bouquet.stale = true;
+      }
+      sunAngle += (SUN_HIGH - sunAngle) * (1 - Math.exp(-1.1 * dt));
+    }
+
+    function drawScene() {
+      // While it changes, the bouquet is redrawn at most 24 times a second.
+      if (bouquet.stale && (Math.floor(time * 24) !== artFrame || !bouquet.cells.length)) {
+        artFrame = Math.floor(time * 24);
+        renderBouquet();
+      }
+      const frame = Math.floor(time * 6);
+      if (sun.stale || frame !== sunFrame) {
+        sunFrame = frame;
+        renderSun();
+      }
+      // The angle lifts the sun: 0 degrees is mid-screen, 35 is its place at the upper left.
+      const lift = sunAngle / SUN_HIGH;
+      sun.x = Math.max(width * 0.13, sun.wide * 0.56) - sun.wide / 2;
+      sun.y = height * 0.5 + (Math.max(height * 0.14, sun.tall * 0.62) - height * 0.5) * lift - sun.tall / 2;
+      context.globalAlpha = clamp(time * 1.5);
+      context.drawImage(sun.canvas, sun.x, sun.y, sun.wide, sun.tall);
+      context.globalAlpha = 1;
+      if (scattered < 1) context.drawImage(bouquet.canvas, bouquet.x, bouquet.y, bouquet.wide, bouquet.tall);
+    }
+
+    /* ----- Live numbers ----- */
+    const counters = [...document.querySelectorAll("#overlay [data-count]")];
+    function showCounts() {
+      const whole = (number) => number.toLocaleString("en-US");
+      const standing = FLOWERS.filter((flower, i) => flower.open === 1 && remains(i) > 0).length;
+      const values = {
+        state: grown < 1 ? "growing" : scattered >= 1 ? "scattered" : scattered > 0 ? "scattering" : "in bloom",
+        sunflowers: `${standing}/${FLOWERS.length}`,
+        seeds: whole(FLOWERS.reduce((sum, _, i) => sum + seedsIn(i), 0)),
+        sun: `${Math.round(sunAngle)}°`,
+        particles: whole(sparks.length + letters.length),
+        clock: `${time.toFixed(2).padStart(5, "0")}s`,
+        letters: whole((scattered < 1 ? bouquet.cells.length : 0) + sun.cells.length), // characters on screen
+      };
+      for (const counter of counters) {
+        const value = values[counter.dataset.count];
+        if (counter.textContent !== value) counter.textContent = value;
+      }
     }
 
     /* ----- The year ----- */
@@ -799,15 +998,14 @@
       return spots;
     }
 
-    // Each spark drifts out from the middle, then a spring catches it at its place.
+    // Each spark leaves from the bouquet, then a spring catches it at its place.
     function igniteYear() {
       letters = sampleYear().map(({ homeX, homeY }) => ({
-        homeX, homeY,
-        x: mix(width / 2, homeX, random(0.35, 0.8)), y: mix(height * 0.46, homeY, random(0.2, 0.8)),
-        vx: 0, vy: 0,
+        homeX, homeY, ...bouquetSpot(),
+        vx: random(-60, 60) * unit, vy: random(-160, -40) * unit,
         wait: random(0, 0.75), age: 0, phase: random(0, 6.3), pace: random(3, 9),
         drop: random(0, 0.6), life: random(0.7, 1.7),
-        color: pick([CHAMPAGNE, CHAMPAGNE, IVORY, WHITE]), size: random(0.8, 1.5) * Math.max(0.8, unit),
+        color: pick([IVORY, GOLD, GOLD, GOLD, AMBER]), size: random(0.8, 1.5) * Math.max(0.8, unit),
       }));
     }
 
@@ -832,9 +1030,9 @@
         letter.y += letter.vy * dt;
       }
       letters = letters.filter((letter) => letter.life > 0);
-      // A few loose embers fall off the digits.
+      // Loose embers keep raining off the digits.
       if (letters.length && falling < 0) {
-        for (let n = 30 * detail * dt; n > Math.random(); n--) {
+        for (let n = 90 * detail * dt; n > Math.random(); n--) {
           const { x, y, wait } = pick(letters);
           if (wait <= 0) ember(x, y);
         }
@@ -844,25 +1042,38 @@
     /* ----- Simulation ----- */
     function step(dt) {
       time += dt;
-      wind = (Math.sin(time * 0.45) * 7 + Math.sin(time * 1.25) * 4) * unit;
+      wind = (Math.sin(time * 0.45) * 16 + Math.sin(time * 1.25) * 9) * unit;
       if (clock >= 0) {
         clock += dt;
         while (cues.length && clock >= cues[0][0]) cues.shift()[1]();
       }
+      stepScene(dt);
       const alive = [];
       const current = sparks;
       sparks = []; // sparks made during this step collect here
       for (const p of current) {
         p.age += dt;
         const slow = Math.exp(-p.drag * dt);
-        p.vx = p.vx * slow + (p.still ? 0 : wind * p.drag * dt);
+        p.vx = p.vx * slow + (p.rocket ? 0 : wind * p.drag * dt);
         p.vy = p.vy * slow + p.gravity * unit * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        if (p.age > p.life) {
-          if (p.bursts) willow(p.x, p.y, p.bursts);
+        if (p.rocket) {
+          for (let i = 0; i < 3; i++) {
+            if (Math.random() < 60 * dt * detail) {
+              spark(p.x, p.y, random(-26, 26) * unit, random(20, 120) * unit - p.vy * 0.05,
+                { color: pick(GOLDS), late: EMBER, life: random(0.3, 1), size: 1, gravity: 90, twinkle: 0.8 });
+            }
+          }
+          if (p.vy > -25 * unit) {
+            p.rocket(p.x, p.y);
+            continue;
+          }
+        } else if (p.age > p.life) {
+          if (p.pops) crackle(p.x, p.y);
           continue;
         }
+        if (p.sheds && p.age > 0.7 && Math.random() < p.sheds * dt) ember(p.x, p.y, { life: random(0.3, 0.8) });
         if (p.y < height + 20) alive.push(p);
       }
       sparks = alive.concat(sparks);
@@ -890,11 +1101,10 @@
       ink.globalCompositeOperation = "screen";
       for (const p of sparks) {
         const left = 1 - p.age / p.life;
-        let alpha = p.steady ? 1 : Math.min(1, left * 1.7);
-        if (p.soft) alpha *= Math.min(1, 0.06 + p.age * 1.8); // keeps the heart of a burst from glaring
+        let alpha = Math.min(1, left * 1.7);
         if (left < 0.7 && Math.random() < p.twinkle) alpha *= Math.random() < 0.25 ? 1.6 : 0.3;
         ink.globalAlpha = Math.min(1, alpha);
-        ink.strokeStyle = `rgb(${p.color})`;
+        ink.strokeStyle = `rgb(${left > 0.5 ? p.color : p.late})`;
         ink.lineWidth = p.size * Math.max(0.75, unit);
         ink.beginPath();
         ink.moveTo(p.fromX, p.fromY);
@@ -910,7 +1120,7 @@
         const shimmer = 0.62 + 0.38 * Math.sin(time * letter.pace + letter.phase);
         const glint = Math.random() < 0.012;
         ink.globalAlpha = Math.min(1, letter.age * 2.5) * Math.min(1, letter.life * 1.4) * (glint ? 1 : shimmer);
-        ink.fillStyle = `rgb(${glint ? WHITE : letter.color})`;
+        ink.fillStyle = `rgb(${glint ? "255 252 240" : letter.color})`;
         const size = letter.size * (glint ? 2.2 : 1.25);
         ink.fillRect(letter.x - size / 2, letter.y - size / 2, size, size);
       }
@@ -919,14 +1129,13 @@
       context.globalAlpha = 1;
       context.fillStyle = "#000";
       context.fillRect(0, 0, width, height);
-      if (clock >= RELEASE) {
-        context.globalCompositeOperation = "lighter";
-        glow.drawImage(ink.canvas, 0, 0, width, height);
-        context.drawImage(ink.canvas, 0, 0, width, height);
-        context.globalAlpha = 0.35; // a tight glow around the lines, no haze
-        context.drawImage(glow.canvas, 0, 0, width, height);
-      }
-      drawFlower();
+      drawScene();
+      context.globalCompositeOperation = "lighter";
+      glow.drawImage(ink.canvas, 0, 0, width, height);
+      context.drawImage(ink.canvas, 0, 0, width, height);
+      context.globalAlpha = 0.5;
+      context.drawImage(glow.canvas, 0, 0, width, height);
+      showCounts();
     }
 
     function animate(now) {
@@ -960,15 +1169,31 @@
     addEventListener("resize", resize);
     document.addEventListener("visibilitychange", run);
     document.fonts.load("800 100px Inter", INTRO_YEAR).catch(() => {});
+    document.fonts.load(`500 12px "JetBrains Mono"`).then(() => { bouquet.stale = true; }, () => {});
     resize();
     run();
 
     return {
       start() {
         clock = 0;
+        const around = (x, y, count) => () => crackle(width * x, height * y, count, 210);
         cues = [
-          [RELEASE, releaseFlower],
+          // One rocket for each of the ten sunflowers.
+          [0, () => launch(1, 0.5, 0.17, (x, y) => shell(x, y, 1, [PINK, GOLD, CYAN, VIOLET]))],
+          [1, () => launch(3, 0.2, 0.27, (x, y) => shell(x, y, 0.6, [MAGENTA, GOLD]))],
+          [1.35, () => launch(6, 0.8, 0.24, (x, y) => shell(x, y, 0.66, [CYAN, VIOLET]))],
+          [1.9, () => launch(7, 0.12, 0.5, (x, y) => shell(x, y, 0.42, [VIOLET, PINK]))],
+          [2.15, () => launch(9, 0.88, 0.48, (x, y) => shell(x, y, 0.42, [PINK, GOLD]))],
+          [2.8, () => launch(8, 0.5, 0.2, (x, y) => willow(x, y, 1))],
+          [3.2, () => launch(0, 0.22, 0.24, (x, y) => willow(x, y, 0.7))],
+          [3.4, () => launch(2, 0.78, 0.22, (x, y) => willow(x, y, 0.7))],
+          [3.9, () => launch(4, 0.34, 0.16, (x, y) => shell(x, y, 0.5, [MAGENTA, VIOLET]))],
+          [4.15, () => launch(5, 0.66, 0.15, (x, y) => shell(x, y, 0.5, [CYAN, PINK]))],
           [YEAR_AT, igniteYear],
+          [YEAR_FORMED - 0.2, around(0.16, 0.2, 34)],
+          [YEAR_FORMED + 0.5, around(0.85, 0.24, 34)],
+          [YEAR_FORMED + 1.1, around(0.3, 0.76, 26)],
+          [YEAR_FORMED + 1.7, around(0.72, 0.15, 30)],
           [TITLE_AT, onTitle],
           [END, onDone],
         ];
