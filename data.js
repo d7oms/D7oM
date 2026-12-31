@@ -33,7 +33,6 @@ const SITE_DATA = {
     { label: "Discord", icon: "discord", username: "D", url: "https://discord.com/users/870436423927472169" },
     { label: "Chess.com", icon: "chess", username: "5tq", url: "https://www.chess.com/member/5tq" },
     { label: "Steam", icon: "steam", username: "D7oM", url: "https://steamcommunity.com/id/wb0_/" },
-    { label: "PlayStation", icon: "playstation", username: "D7oM" },
   ],
 
   /* ---------- Links & projects ----------
