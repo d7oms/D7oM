@@ -547,13 +547,16 @@
   }
 
   /* ---------- Intro ----------
-     A sunflower bouquet and a sun, drawn as small colored characters, grow on
-     pure black. On click every sunflower fires a rocket, then the characters
+     Two views on pure black, switched with a small button. The greeting is a 3D
+     heart made of Arabic text; on click it scatters into the year. The other is
+     a sunflower bouquet and a sun, drawn as small colored characters. On click every sunflower fires a rocket, then the characters
      scatter and gather into the year, which falls away as the title fades in.
      Sparks are drawn onto "ink", a black layer that slowly fades, so everything
      that moves leaves a trail. A small copy of ink, added on top, is their glow.
      The numbers on screen are read from this state on every frame. */
   const INTRO_YEAR = "2027";
+  const GREETING = "كل عام وأنت بخير";
+  const FIRST_VIEW = "greeting"; // or "bouquet"
 
   function createIntro({ onTitle, onDone }) {
     // The show, in seconds from the click.
@@ -566,7 +569,7 @@
     const END = TITLE_AT + 4; // the title takes about 2.7 to settle and shimmer
 
     const IVORY = "255 240 205", GOLD = "255 196 92", AMBER = "255 146 48";
-    const CYAN = "84 226 255", PINK = "255 122 178", MAGENTA = "255 62 190", VIOLET = "160 108 255";
+    const CYAN = "84 226 255", PINK = "255 122 178", ROSE = "255 150 168", MAGENTA = "255 62 190", VIOLET = "160 108 255";
     const EMBER = "214 92 30";
     const GOLDS = [IVORY, GOLD, GOLD, AMBER];
 
@@ -713,6 +716,8 @@
 
     const picture = () => ({ canvas: document.createElement("canvas"), cells: [], stale: true, x: 0, y: 0, wide: 0, tall: 0 });
     const bouquet = picture(), sun = picture();
+    const smooth = (value) => clamp(value) ** 2 * (3 - 2 * clamp(value));
+    let mode = FIRST_VIEW;
     let grown = 0, scattered = 0, sunAngle = 12, sunFrame = -1, artFrame = -1; // grown and scattered run from 0 to 1
 
     function placeScene() {
@@ -730,7 +735,12 @@
       return { x: bouquet.x + FLOWERS[i].x * scale, y: bouquet.y + FLOWERS[i].y * scale };
     }
 
-    function bouquetSpot() {
+    // Where a spark of the year starts: a piece of whatever is on screen.
+    function sourceSpot() {
+      if (mode === "greeting" && phrases.length) {
+        const { spotX, spotY } = pick(phrases);
+        return { x: spotX + random(-30, 30) * unit, y: spotY + random(-8, 8) * unit };
+      }
       if (!bouquet.cells.length) return { x: width / 2, y: height / 2 };
       const { x, y } = pick(bouquet.cells);
       return { x: bouquet.x + x, y: bouquet.y + y };
@@ -912,6 +922,8 @@
     }
 
     function stepScene(dt) {
+      stepGreeting(dt);
+      if (mode === "greeting") return;
       if (grown < 1) {
         grown = Math.min(1, grown + (dt / GROW_TIME) * (clock < 0 ? 1 : 3)); // hurries after an early click
         FLOWERS.forEach((flower, i) => {
@@ -930,6 +942,9 @@
     }
 
     function drawScene() {
+      drawGreeting();
+      const shown = 1 - smooth(view);
+      if (mode === "greeting" && (!shown || !grown)) return;
       // While it changes, the bouquet is redrawn at most 24 times a second.
       if (bouquet.stale && (Math.floor(time * 24) !== artFrame || !bouquet.cells.length)) {
         artFrame = Math.floor(time * 24);
@@ -944,10 +959,150 @@
       const lift = sunAngle / SUN_HIGH;
       sun.x = Math.max(width * 0.13, sun.wide * 0.56) - sun.wide / 2;
       sun.y = height * 0.5 + (Math.max(height * 0.14, sun.tall * 0.62) - height * 0.5) * lift - sun.tall / 2;
-      context.globalAlpha = clamp(time * 1.5);
+      context.globalAlpha = shown;
       context.drawImage(sun.canvas, sun.x, sun.y, sun.wide, sun.tall);
-      context.globalAlpha = 1;
       if (scattered < 1) context.drawImage(bouquet.canvas, bouquet.x, bouquet.y, bouquet.wide, bouquet.tall);
+      context.globalAlpha = 1;
+    }
+
+    /* ----- The greeting -----
+       A puffed 3D heart covered in rows of the greeting. Each phrase is drawn once
+       as a whole string, so its Arabic letters stay joined, and that picture is
+       then bent over the heart in thin slices. */
+    const GREETING_FONT = '"IBM Plex Sans Arabic", "Cairo", system-ui, sans-serif';
+    const TINTS = ["#ffd079", "#fff3da", "#f6a9b4", "#f0b04e"]; // gold, ivory, rose, deep gold
+    const ROW_SIZES = [0.11, 0.17, 0.09, 0.135, 0.21, 0.1, 0.155, 0.085];
+    const SLICES = 5, FAR = 3.6; // FAR: distance of the viewer, in heart sizes
+    let phrases = [], pictures = null; // pictures[tint][size], from large to small
+    let view = 0, bursting = 0, hover = 0; // view: 0 is the bouquet, 1 the greeting
+    const pointer = { x: 0, y: 0, over: false, turnX: 0, turnY: 0 };
+
+    // Above 0 inside the heart, 1 in the middle.
+    const inHeart = (x, y) => 1 - x * x - y * y + Math.cbrt(x * x) * y;
+
+    // The stretches of a row that are inside the heart: two at the top, then one.
+    function heartSpans(y) {
+      const spans = [];
+      let from = null;
+      for (let x = -1.3; x <= 1.3; x += 0.005) {
+        const inside = inHeart(x, y) > 0;
+        if (inside && from === null) from = x;
+        if (!inside && from !== null) {
+          spans.push([from, x]);
+          from = null;
+        }
+      }
+      return spans;
+    }
+
+    function drawPictures() {
+      const pen = document.createElement("canvas").getContext("2d");
+      const font = (size) => `600 ${size}px ${GREETING_FONT}`;
+      pen.font = font(100);
+      const long = pen.measureText(GREETING).width / 100;
+      pictures = TINTS.map((tint) => [72, 36, 18].map((size) => {
+        const art = document.createElement("canvas").getContext("2d");
+        art.canvas.width = Math.ceil(size * long);
+        art.canvas.height = Math.ceil(size * 1.5);
+        art.font = font(size);
+        art.direction = "rtl";
+        art.textAlign = "center";
+        art.textBaseline = "alphabetic";
+        art.fillStyle = tint;
+        art.fillText(GREETING, art.canvas.width / 2, size * 1.02);
+        return art.canvas;
+      }));
+      // Fill both faces row by row. Phrases stretch a little so that rows end exactly on the edge.
+      phrases = [];
+      for (const face of [-1, 1]) {
+        let y = 1.235, row = face > 0 ? 0 : 3;
+        while (y > -1 && row < 80) {
+          const wanted = ROW_SIZES[row % ROW_SIZES.length];
+          const spans = heartSpans(y - wanted * 0.5);
+          const widest = Math.max(0, ...spans.map(([from, to]) => to - from));
+          const size = Math.max(0.05, Math.min(wanted, (widest / long) * 1.15));
+          for (const [from, to] of heartSpans(y - size * 0.5)) {
+            const count = Math.max(1, Math.round((to - from) / (size * long)));
+            const step = (to - from) / count;
+            if (step < size * long * 0.45) continue;
+            for (let i = 0; i < count; i++) {
+              phrases.push({
+                face, y: y - size * 0.5, size: size * 1.4, from: from + step * (i + 0.02), to: from + step * (i + 0.98),
+                tint: (row * 3 + i * 2 + (row >> 2)) % TINTS.length, row,
+                flyX: random(-0.5, 0.5), flyY: random(-0.5, 0.5), flyZ: random(-1.5, 2.4), late: random(0, 0.3), spotX: 0, spotY: 0,
+              });
+            }
+          }
+          y -= size * 1.12;
+          row++;
+        }
+      }
+    }
+
+    function stepGreeting(dt) {
+      if (pictures) view += (mode === "greeting" ? 1 : -1) * dt * 1.4;
+      view = clamp(view);
+      if (clock >= 0 && mode === "greeting") bursting = clamp(bursting + dt / 1.7);
+      const ease = 1 - Math.exp(-4 * dt);
+      hover += ((pointer.over && clock < 0 ? 1 : 0) - hover) * ease;
+      pointer.turnX += ((pointer.over ? pointer.x / width - 0.5 : 0) - pointer.turnX) * ease;
+      pointer.turnY += ((pointer.over ? pointer.y / height - 0.5 : 0) - pointer.turnY) * ease;
+    }
+
+    function drawGreeting() {
+      const shown = smooth(view);
+      if (!shown || bursting >= 1) return;
+      const ratio = context.canvas.width / width;
+      const scale = Math.min((height * 0.57) / 2.25, (width * 0.86) / 2.3) * (1 + 0.025 * Math.sin(time * 1.3) + 0.06 * hover);
+      const middleX = width / 2, middleY = height * 0.42;
+      const yaw = Math.sin(time * 0.55) * 0.52 + pointer.turnX * 0.5, pitch = Math.sin(time * 0.41 + 1) * 0.17 + pointer.turnY * 0.35;
+      const [cosYaw, sinYaw, cosPitch, sinPitch] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
+
+      for (const phrase of phrases) {
+        const { face, y, size, from, to, row } = phrase;
+        // Apart: 0 in place, 1 gone. Used by the click and when switching views.
+        const apart = Math.max(smooth((bursting * 1.3 - phrase.late)), (1 - shown) * 0.55);
+        if (apart >= 1) continue;
+        const centerX = (from + to) / 2;
+        // Phrases near the pointer lean away from it.
+        const awayX = middleX + centerX * scale - pointer.x, awayY = middleY - (y - 0.12) * scale - pointer.y;
+        const push = (hover * 0.16) / (1 + (awayX ** 2 + awayY ** 2) / (scale * 0.38) ** 2) / (Math.hypot(awayX, awayY) + 20);
+        const moveX = (centerX * 1.5 + phrase.flyX) * apart + awayX * push;
+        const moveY = ((y - 0.12) * 1.5 + phrase.flyY) * apart - awayY * push;
+        const moveZ = phrase.flyZ * apart;
+        const place = (px, py) => {
+          const depth = face * 0.56 * Math.sqrt(Math.max(0, inHeart(px, py))) + moveZ;
+          const x = px + moveX, up = py - 0.12 + moveY;
+          const turnedX = x * cosYaw + depth * sinYaw, back = depth * cosYaw - x * sinYaw;
+          const near = up * sinPitch + back * cosPitch;
+          const zoom = (scale * FAR) / Math.max(0.6, FAR - near);
+          return [middleX + turnedX * zoom, middleY - (up * cosPitch - back * sinPitch) * zoom, near];
+        };
+        const [spotX, spotY, near] = place(centerX, y);
+        phrase.spotX = spotX;
+        phrase.spotY = spotY;
+        // Nearer is brighter, and a slow wave of light runs down the rows.
+        const wave = 0.5 + 0.5 * Math.sin(time * 1.6 + row * 0.55 + centerX);
+        const light = face > 0 ? 0.62 + 0.3 * clamp(near + 0.3) + 0.16 * wave : 0.13 + 0.06 * wave;
+        context.globalAlpha = Math.min(1, light) * shown * (1 - apart);
+        const pixels = size * scale * ratio;
+        const art = pictures[phrase.tint][pixels > 54 ? 0 : pixels > 27 ? 1 : 2];
+        const slice = art.width / SLICES;
+        let left = [place(from, y + size / 2), place(from, y - size / 2)];
+        for (let i = 0; i < SLICES; i++) {
+          const x = from + ((to - from) * (i + 1)) / SLICES;
+          const right = [place(x, y + size / 2), place(x, y - size / 2)];
+          const [[x0, y0], [x1, y1]] = left, [x2, y2] = right[0];
+          context.setTransform(
+            ((x2 - x0) / slice) * ratio, ((y2 - y0) / slice) * ratio,
+            ((x1 - x0) / art.height) * ratio, ((y1 - y0) / art.height) * ratio, x0 * ratio, y0 * ratio);
+          const extra = i < SLICES - 1 ? 0.6 : 0; // a hair of overlap hides the seams
+          context.drawImage(art, i * slice, 0, slice + extra, art.height, 0, 0, slice + extra, art.height);
+          left = right;
+        }
+      }
+      context.setTransform(ratio, 0, 0, context.canvas.height / height, 0, 0);
+      context.globalAlpha = 1;
     }
 
     /* ----- Live numbers ----- */
@@ -998,10 +1153,10 @@
       return spots;
     }
 
-    // Each spark leaves from the bouquet, then a spring catches it at its place.
+    // Each spark leaves from the greeting or the bouquet, then a spring catches it at its place.
     function igniteYear() {
       letters = sampleYear().map(({ homeX, homeY }) => ({
-        homeX, homeY, ...bouquetSpot(),
+        homeX, homeY, ...sourceSpot(),
         vx: random(-60, 60) * unit, vy: random(-160, -40) * unit,
         wait: random(0, 0.75), age: 0, phase: random(0, 6.3), pace: random(3, 9),
         drop: random(0, 0.6), life: random(0.7, 1.7),
@@ -1170,25 +1325,40 @@
     document.addEventListener("visibilitychange", run);
     document.fonts.load("800 100px Inter", INTRO_YEAR).catch(() => {});
     document.fonts.load(`500 12px "JetBrains Mono"`).then(() => { bouquet.stale = true; }, () => {});
+    // Draw the greeting once its font is here, or with a system font if that takes too long.
+    const greetingFont = document.fonts.load(`600 72px ${GREETING_FONT}`, GREETING);
+    Promise.race([greetingFont, new Promise((done) => setTimeout(done, 2500))]).catch(() => {}).then(drawPictures);
+    greetingFont.then(drawPictures, () => {});
     resize();
     run();
 
     return {
+      get mode() { return mode; },
+      setMode(next) { if (clock < 0) mode = next; },
+      point(x, y, over) { Object.assign(pointer, { x, y, over }); },
       start() {
-        clock = 0;
+        // The greeting has no rockets to wait for, so it joins shortly before the year.
+        const greeting = mode === "greeting";
+        clock = greeting ? YEAR_AT - 1.3 : 0;
         const around = (x, y, count) => () => crackle(width * x, height * y, count, 210);
         cues = [
-          // One rocket for each of the ten sunflowers.
-          [0, () => launch(1, 0.5, 0.17, (x, y) => shell(x, y, 1, [PINK, GOLD, CYAN, VIOLET]))],
-          [1, () => launch(3, 0.2, 0.27, (x, y) => shell(x, y, 0.6, [MAGENTA, GOLD]))],
-          [1.35, () => launch(6, 0.8, 0.24, (x, y) => shell(x, y, 0.66, [CYAN, VIOLET]))],
-          [1.9, () => launch(7, 0.12, 0.5, (x, y) => shell(x, y, 0.42, [VIOLET, PINK]))],
-          [2.15, () => launch(9, 0.88, 0.48, (x, y) => shell(x, y, 0.42, [PINK, GOLD]))],
-          [2.8, () => launch(8, 0.5, 0.2, (x, y) => willow(x, y, 1))],
-          [3.2, () => launch(0, 0.22, 0.24, (x, y) => willow(x, y, 0.7))],
-          [3.4, () => launch(2, 0.78, 0.22, (x, y) => willow(x, y, 0.7))],
-          [3.9, () => launch(4, 0.34, 0.16, (x, y) => shell(x, y, 0.5, [MAGENTA, VIOLET]))],
-          [4.15, () => launch(5, 0.66, 0.15, (x, y) => shell(x, y, 0.5, [CYAN, PINK]))],
+          ...(greeting ? [
+            [clock + 0.12, () => shell(width / 2, height * 0.42, 0.95, [ROSE, GOLD, IVORY, ROSE])],
+            [clock + 0.6, around(0.2, 0.24, 30)],
+            [clock + 0.85, around(0.8, 0.22, 30)],
+          ] : [
+            // One rocket for each of the ten sunflowers.
+            [0, () => launch(1, 0.5, 0.17, (x, y) => shell(x, y, 1, [PINK, GOLD, CYAN, VIOLET]))],
+            [1, () => launch(3, 0.2, 0.27, (x, y) => shell(x, y, 0.6, [MAGENTA, GOLD]))],
+            [1.35, () => launch(6, 0.8, 0.24, (x, y) => shell(x, y, 0.66, [CYAN, VIOLET]))],
+            [1.9, () => launch(7, 0.12, 0.5, (x, y) => shell(x, y, 0.42, [VIOLET, PINK]))],
+            [2.15, () => launch(9, 0.88, 0.48, (x, y) => shell(x, y, 0.42, [PINK, GOLD]))],
+            [2.8, () => launch(8, 0.5, 0.2, (x, y) => willow(x, y, 1))],
+            [3.2, () => launch(0, 0.22, 0.24, (x, y) => willow(x, y, 0.7))],
+            [3.4, () => launch(2, 0.78, 0.22, (x, y) => willow(x, y, 0.7))],
+            [3.9, () => launch(4, 0.34, 0.16, (x, y) => shell(x, y, 0.5, [MAGENTA, VIOLET]))],
+            [4.15, () => launch(5, 0.66, 0.15, (x, y) => shell(x, y, 0.5, [CYAN, PINK]))],
+          ]),
           [YEAR_AT, igniteYear],
           [YEAR_FORMED - 0.2, around(0.16, 0.2, 34)],
           [YEAR_FORMED + 0.5, around(0.85, 0.24, 34)],
@@ -1270,12 +1440,34 @@
       onDone: reveal,
     });
 
+    // The small button that switches between the greeting and the sunflowers.
+    const toggle = $("intro-toggle");
+    function showMode() {
+      const greeting = intro.mode === "greeting";
+      overlay.classList.toggle("greeting", greeting);
+      toggle.textContent = greeting ? "Show the sunflowers" : "Show the greeting";
+    }
+    if (intro) {
+      $("overlay-greeting").textContent = GREETING;
+      showMode();
+      toggle.hidden = false;
+      toggle.addEventListener("click", () => {
+        intro.setMode(intro.mode === "greeting" ? "bouquet" : "greeting");
+        showMode();
+      });
+      overlay.addEventListener("pointermove", (event) => {
+        if (event.pointerType === "mouse") intro.point(event.clientX, event.clientY, true);
+      });
+      overlay.addEventListener("pointerleave", (event) => intro.point(event.clientX, event.clientY, false));
+    } else toggle.remove();
+
     overlay.addEventListener("click", () => {
       if (!startedAt) {
         startedAt = performance.now();
         onStart();
         if (!intro) return reveal();
         overlay.classList.add("playing");
+        toggle.remove();
         intro.start();
       } else if (performance.now() - startedAt > 400) reveal(); // a double-click shouldn't skip
     });

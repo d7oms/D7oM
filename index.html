@@ -28,6 +28,7 @@
   <!-- Click-to-enter screen, removed from the page once clicked -->
   <button id="overlay" type="button">
     <canvas id="intro" aria-hidden="true"></canvas>
+    <span id="overlay-greeting" class="sr-only" lang="ar" dir="rtl"></span>
     <span id="overlay-title" dir="auto"></span>
     <span id="overlay-rule" aria-hidden="true"></span>
     <span id="overlay-welcome" aria-hidden="true">Welcome</span>
@@ -46,6 +47,7 @@
       <span>letters <b data-count="letters"></b></span>
     </span>
   </button>
+  <button id="intro-toggle" type="button" hidden></button>
 
   <!-- Page (inactive until the overlay is dismissed) -->
   <div id="page" inert>

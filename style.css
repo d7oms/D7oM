@@ -94,6 +94,16 @@ body.locked { overflow: hidden; }
   position: absolute; z-index: 2; font: 400 0.6875rem/1.7 "JetBrains Mono", ui-monospace, monospace; color: #a39a88;
 }
 .intro #intro-timer { display: block; top: calc(1.25rem + env(safe-area-inset-top)); right: 1.5rem; }
+.intro.greeting #intro-timer, .intro.greeting #intro-status { display: none; } /* they count sunflowers */
+#intro-toggle {
+  position: fixed; z-index: 10000; left: 50%; bottom: calc(4.5rem + env(safe-area-inset-bottom)); translate: -50% 0;
+  padding: 0.5rem 1rem; border: 1px solid rgb(255 255 255 / 0.16); border-radius: 999px; background: #000;
+  font: 400 0.75rem/1.5 "JetBrains Mono", ui-monospace, monospace; color: #d9c7a4; cursor: pointer;
+  transition: border-color 0.2s, color 0.2s;
+}
+#intro-toggle:hover { border-color: rgb(255 255 255 / 0.4); color: #fff; }
+#intro-toggle[hidden] { display: none; }
+@media (max-height: 520px) { #intro-toggle { left: auto; right: 1.25rem; translate: none; } } /* phones held sideways */
 #intro-timer i { font-style: normal; color: #ffc45c; }
 .intro #intro-status {
   display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1.5em;
