@@ -80,7 +80,7 @@ body.locked { overflow: hidden; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; } }
 
 .intro #overlay-hint {
-  position: absolute; z-index: 2; inset: 77% 0 auto; padding: 0; /* just under the bouquet */ border: 0; border-radius: 0; translate: 0 -50%;
+  position: absolute; z-index: 2; inset: 50% 0 auto; padding: 0; border: 0; border-radius: 0; translate: 0 -50%;
   font-size: clamp(0.875rem, 1.6vw, 1.0625rem); letter-spacing: 0.16em; color: #f1e6d0;
   animation: breathe 3.4s ease-in-out infinite; transition: opacity 0.5s ease, visibility 0.5s;
 }
@@ -103,7 +103,8 @@ body.locked { overflow: hidden; }
 #intro-status [data-count="state"] { color: #ffc45c; }
 /* Fixed widths, so the line stays still while the numbers run. */
 [data-count="clock"] { min-width: 6ch; text-align: left; }
-[data-count="particles"], [data-count="letters"], [data-count="seeds"], [data-count="sunflowers"] { min-width: 5ch; text-align: left; }
+[data-count="particles"], [data-count="letters"], [data-count="zoom"] { min-width: 5ch; text-align: left; }
+[data-count="rockets"], [data-count="bursts"] { min-width: 3ch; text-align: left; }
 @keyframes breathe { 50% { opacity: 0.6; } }
 
 /* ---------- Page entrance ---------- */
