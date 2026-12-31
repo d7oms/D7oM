@@ -63,14 +63,6 @@ const SITE_DATA = {
      body: one "quoted" string per paragraph.                         */
   notes: [
     {
-      title: "Notes",
-      date: "2026-12-29",
-      body: [
-        "I love u all",
-        "Each quoted line in the body becomes its own paragraph.",
-      ],
-    },
-    {
       title: "2027",
       date: "2026-12-28",
       body: [ `
