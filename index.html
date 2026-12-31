@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>D7oM</title>
+  <meta name="description" content="D7oM: links, projects, notes and music.">
+  <meta name="theme-color" content="#050505">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230a0a0a'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-weight='700' font-size='16' fill='%23fff'%3ED7%3C/text%3E%3C/svg%3E">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <style type="text/tailwindcss">
+    @theme {
+      --font-sans: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", "IBM Plex Sans Arabic", ui-monospace, monospace;
+      --color-ink: #050505;
+    }
+  </style>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="bg-ink font-sans text-neutral-200 antialiased">
+  <canvas id="ambient" aria-hidden="true"></canvas>
+
+  <!-- Click-to-enter screen, removed from the page once clicked -->
+  <button id="overlay" type="button">
+    <canvas id="intro" aria-hidden="true"></canvas>
+    <span id="overlay-title" dir="auto"></span>
+    <span id="overlay-rule" aria-hidden="true"></span>
+    <span id="overlay-welcome" aria-hidden="true">Welcome</span>
+    <span id="overlay-prompt" aria-hidden="true">click to enter</span>
+    <span id="overlay-hint"></span>
+    <span id="overlay-skip" aria-hidden="true">Click to skip</span>
+  </button>
+
+  <!-- Page (inactive until the overlay is dismissed) -->
+  <div id="page" inert>
+    <main class="relative mx-auto max-w-3xl px-5 pt-16 pb-44 sm:pt-24 sm:pb-36">
+
+      <header class="flex flex-col items-center text-center">
+        <div id="avatar" class="card grid size-28 place-items-center overflow-hidden rounded-full"></div>
+        <h1 id="name" class="mt-6 text-4xl font-bold tracking-tight text-white"></h1>
+        <p class="mt-3 min-h-6 font-mono text-sm text-neutral-400">
+          <span id="bio-full" class="sr-only"></span>
+          <span id="bio" dir="auto" aria-hidden="true"></span><span class="caret" aria-hidden="true"></span>
+        </p>
+        <p class="card mt-5 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono text-xs text-neutral-300">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status"></span>
+        </p>
+        <ul id="socials" class="mt-7 flex flex-wrap justify-center gap-2.5"></ul>
+      </header>
+
+      <section class="mt-20" aria-labelledby="projects-heading">
+        <h2 id="projects-heading" class="text-lg font-semibold text-white">Links &amp; Projects</h2>
+        <ul id="projects" class="mt-5 grid gap-3 sm:grid-cols-2 md:grid-cols-3"></ul>
+      </section>
+
+      <section class="mt-16" aria-labelledby="notes-heading">
+        <h2 id="notes-heading" class="text-lg font-semibold text-white">Notes</h2>
+        <ul id="notes" class="card mt-5 divide-y divide-white/8 overflow-hidden rounded-2xl"></ul>
+      </section>
+    </main>
+
+    <!-- Music player -->
+    <section id="player" aria-label="Music player">
+      <div class="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,2fr)] md:gap-x-8">
+        <div class="flex min-w-0 items-center gap-3">
+          <div id="cover" class="grid size-11 shrink-0 place-items-center overflow-hidden rounded-lg border border-white/10 bg-white/5 text-neutral-400"></div>
+          <div class="min-w-0">
+            <p id="track-title" dir="auto" class="truncate text-sm font-medium text-white"></p>
+            <p id="track-artist" dir="auto" class="truncate text-xs text-neutral-400" aria-live="polite"></p>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-1">
+          <button id="prev" type="button" class="icon-button" aria-label="Previous track"></button>
+          <button id="play" type="button" class="icon-button play-button" aria-label="Play"></button>
+          <button id="next" type="button" class="icon-button" aria-label="Next track"></button>
+        </div>
+
+        <div class="col-span-2 flex items-center gap-3 font-mono text-xs text-neutral-400 tabular-nums md:col-span-1">
+          <span id="time-current" class="w-10 text-right">0:00</span>
+          <input id="seek" class="slider min-w-0 flex-1" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek" disabled>
+          <span id="time-remaining" class="w-11">-0:00</span>
+          <button id="mute" type="button" class="icon-button" aria-label="Mute"></button>
+          <input id="volume" class="slider w-16 sm:w-24" type="range" min="0" max="100" step="1" aria-label="Volume">
+        </div>
+      </div>
+      <audio id="audio" preload="metadata"></audio>
+    </section>
+  </div>
+
+  <!-- Note reader -->
+  <dialog id="reader" aria-labelledby="reader-title">
+    <article class="px-6 pt-5 pb-8 sm:px-9 sm:pb-10">
+      <div class="flex items-center justify-between gap-4">
+        <time id="reader-date" class="font-mono text-xs text-neutral-400"></time>
+        <button id="reader-close" type="button" class="icon-button -mr-2" aria-label="Close note"></button>
+      </div>
+      <h2 id="reader-title" dir="auto" class="mt-4 text-2xl font-semibold text-balance text-white"></h2>
+      <div id="reader-body" class="mt-5 space-y-4 leading-relaxed text-neutral-300"></div>
+    </article>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <noscript><p style="padding:2rem;text-align:center">This page needs JavaScript to load.</p></noscript>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
