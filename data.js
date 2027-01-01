@@ -57,8 +57,8 @@ const SITE_DATA = {
       copy: "",
     },
     {
-      title: "Send me a message",
-      description: "Leave me a message here.",
+      title: "كرتون تمر",
+      description: "اترك لي رسالة هنا.",
       icon: "link",
       url: "https://karton.tamr-ramadan.workers.dev/h/4yun9dt",
       copy: "",
