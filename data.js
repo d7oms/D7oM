@@ -88,7 +88,8 @@ const SITE_DATA = {
      Under games, also give each item a status: "playing" or "completed".
      When you finish one, change it to  status: "completed", done: true
      Under movies, also give each item a type: "movie" or "series".
-     Add  favorite: true  to any item to show a small star next to it.        */
+     Add  favorite: true  to any item to show a small star and move it to the
+     top of its section.                                                      */
   lists: {
     anime: [
       { title: "Watari-kun's ***** is about to collapse", done: true },

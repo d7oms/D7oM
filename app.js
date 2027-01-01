@@ -299,7 +299,9 @@
 
     function showItems() {
       const query = simplify(search.value);
-      const rowsOf = ({ items }) => items
+      // Favorites come first; everything else keeps its order from data.js.
+      const rowsOf = ({ items }) => [...items]
+        .sort((a, b) => Boolean(b.favorite) - Boolean(a.favorite))
         .map((item, index) => ({ ...item, number: index + 1 }))
         .filter((item) => simplify(item.title).includes(query))
         .map(({ title: name, done, favorite, status, number }) => {
