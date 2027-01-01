@@ -248,7 +248,11 @@
     const search = $("checklist-search");
     const categories = [
       { name: "Anime", icon: "tv", verb: "watched", items: lists.anime || [] },
-      { name: "Games", icon: "gamepad", verb: "finished", items: lists.games || [] },
+      { name: "Games", icon: "gamepad", verb: "finished", items: lists.games || [], groups: [
+        // "label" groups show a plain total ("4 playing"), not "0 / 4".
+        { name: "Playing", label: "playing", has: (item) => !item.done && item.status !== "completed" },
+        { name: "Completed", label: "finished", has: (item) => item.done || item.status === "completed" },
+      ] },
       { name: "Movies / Series", icon: "film", verb: "watched", items: lists.movies || [], groups: [
         { name: "Series", one: "series", many: "series", has: (item) => item.type === "series" },
         { name: "Movies", one: "movie", many: "movies", has: (item) => item.type !== "series" },
@@ -261,7 +265,7 @@
         group.items = category.items.filter(group.has);
       }
     }
-    const count = (category) => `${doneIn(category)} / ${category.items.length} ${category.verb}`;
+    const count = (category) => category.label ? `${category.items.length} ${category.label}` : `${doneIn(category)} / ${category.items.length} ${category.verb}`;
     // Ignores case, accents and punctuation, so "fiance" finds "Fianc\u00e9".
     const simplify = (text) => text.normalize("NFD").toLowerCase().replace(/['\u2019\u0300-\u036f]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
     let current = categories[0];
@@ -270,12 +274,15 @@
     $("lists").append(...categories.map((category) => {
       const { name, icon: iconName, items, verb } = category;
       const done = doneIn(category);
-      const summary = !items.length ? "0 / 0" : done === items.length ? `${done} ${verb}` : count(category);
+      const labelled = category.groups?.every((group) => group.label);
+      const summary = !items.length ? "0 / 0"
+        : labelled ? [...category.groups].reverse().map(count).join(" \u00b7 ")
+        : done === items.length ? `${done} ${verb}` : count(category);
       const card = el("button", "card glow flex h-full w-full cursor-pointer flex-col rounded-2xl p-5 text-start",
         el("span", "flex items-center justify-between text-neutral-300", icon(iconName, "icon size-6"), icon("list", "icon text-neutral-500")),
         el("span", "mt-6 font-medium text-white", name),
         el("span", "mt-1 text-sm leading-relaxed text-neutral-400 tabular-nums", summary));
-      if (category.groups && items.length) {
+      if (category.groups && !labelled && items.length) {
         const split = [...category.groups].reverse().map((group) => `${doneIn(group)} ${doneIn(group) === 1 ? group.one : group.many}`);
         card.append(el("span", "mt-1 font-mono text-xs text-neutral-400", split.join(" \u00b7 ")));
       }
@@ -295,14 +302,14 @@
       const rowsOf = ({ items }) => items
         .map((item, index) => ({ ...item, number: index + 1 }))
         .filter((item) => simplify(item.title).includes(query))
-        .map(({ title: name, done, favorite, number }) => {
+        .map(({ title: name, done, favorite, status, number }) => {
           const label = el("span", "min-w-0 flex-1", name);
           label.dir = "auto";
           if (favorite) label.append(icon("star", "star"), el("span", "sr-only", " (favorite)"));
           const mark = el("span", done ? "check done" : "check", ...(done ? [icon("check")] : []));
           return el("li", "flex items-start gap-3 py-2 text-sm leading-relaxed " + (done ? "text-neutral-200" : "text-neutral-400"),
             el("span", "w-7 shrink-0 font-mono text-xs leading-[1.9] text-neutral-500 tabular-nums", String(number)),
-            label, mark, el("span", "sr-only", done ? "Done" : "Not done yet"));
+            label, mark, el("span", "sr-only", done ? "Done" : status === "playing" ? "Playing" : "Not done yet"));
         });
       const sections = (filter ? [filter] : current.groups || [current]).map((group) => {
         const rows = rowsOf(group);
@@ -312,7 +319,7 @@
         const done = doneIn(group);
         const total = group.items.length;
         return el("section", "", el("h3", "list-heading", `${group.name} `,
-          el("span", "", `(${done === total ? total : `${done} / ${total}`})`)), list);
+          el("span", "", `(${group.label || done === total ? total : `${done} / ${total}`})`)), list);
       }).filter(Boolean);
       $("checklist-items").replaceChildren(...sections);
       $("checklist-empty").hidden = sections.length > 0;

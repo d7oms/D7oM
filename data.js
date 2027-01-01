@@ -85,6 +85,8 @@ const SITE_DATA = {
   /* ---------- Lists ----------
      Each item is one line:  { title: "Name", done: false },
      Change false to true once it's finished. The counters update themselves.
+     Under games, also give each item a status: "playing" or "completed".
+     When you finish one, change it to  status: "completed", done: true
      Under movies, also give each item a type: "movie" or "series".
      Add  favorite: true  to any item to show a small star next to it.        */
   lists: {
@@ -192,7 +194,17 @@ const SITE_DATA = {
       { title: "Hello, I Am a Witch, and My Crush Wants Me to Make a Love Potion!", done: true },
       { title: "Kaiju Girl Caramelise", done: true },
     ],
-    games: [],
+    games: [
+      // Completed
+      { title: "The Last of Us Part I", status: "completed", done: true, favorite: true },
+      { title: "God of War", status: "completed", done: true },
+
+      // Playing
+      { title: "God of War Ragnarök", status: "playing", done: false },
+      { title: "Ghost of Tsushima", status: "playing", done: false },
+      { title: "Detroit: Become Human", status: "playing", done: false },
+      { title: "Elden Ring", status: "playing", done: false },
+    ],
     movies: [
       // Series
       { title: "The Blacklist", done: true, type: "series", favorite: true },
