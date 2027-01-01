@@ -1141,7 +1141,7 @@
   function createIntro({ onTitle, onDone }) {
     // The show, in seconds from the click.
     const RELEASE = 5.5; // the flower is fully open and catches fire
-    const YEAR_AT = RELEASE + 5;
+    const YEAR_AT = RELEASE + 7;
     const YEAR_FORMED = YEAR_AT + 1.5;
     const YEAR_ENDS = YEAR_FORMED + 2.5;
     const TITLE_AT = YEAR_ENDS + 1.5;
@@ -1237,8 +1237,8 @@
       const orbit = reading ? 0.3 : 0.3 + 0.7 * open, ease = 1 - Math.exp(-2.2 * dt);
       const around = Math.max(0, clock) * 0.95, limit = panLimit();
       const turn = Math.sin(around);
-      camera.yaw += (turn * 0.34 * orbit - camera.yaw) * ease;
-      camera.pitch += (Math.sin(time * 0.43 + 1) * 0.16 * orbit - camera.pitch) * ease;
+      camera.yaw += (turn * (clock > RELEASE + 1 ? 0.1 : 0.34) * orbit - camera.yaw) * ease;
+      camera.pitch += (Math.sin(time * 0.43 + 1) * (clock > RELEASE + 1 ? 0.06 : 0.16) * orbit - camera.pitch) * ease;
       camera.roll += (Math.sin(around * 0.8) * 0.035 * open * orbit - camera.roll) * ease;
       camera.panX += (turn * limit.x * open * orbit - camera.panX) * ease;
       camera.panY += (Math.sin(time * 0.61 + 2) * limit.y * open * orbit - camera.panY) * ease;
@@ -1263,14 +1263,16 @@
       return made;
     }
 
-    // Sends count sparks out as a sphere. Seen from the front, so many overlap in the middle.
+    // Sends count sparks out as a ball. They are spaced evenly and leave equally fast,
+    // as in a real shell, so the burst stays round.
     function sphere(count, speed, make) {
+      const turn = random(0, 6.3);
       for (let i = 0; i < count; i++) {
-        const depth = random(-1, 1);
-        const angle = random(0, Math.PI * 2);
-        const flat = Math.sqrt(1 - depth * depth) * speed * random(0.9, 1.06) * unit;
-        make(Math.cos(angle) * flat, Math.sin(angle) * flat, angle, i);
-        sparks[sparks.length - 1].vz = depth * speed * unit; // the spark that make just added
+        const depth = clamp(1 - (2 * (i + random(0, 1))) / count + random(-0.05, 0.05), -1, 1);
+        const angle = turn + i * Math.PI * (3 - Math.sqrt(5)) + random(-0.3, 0.3); // even, but not a pattern
+        const fast = speed * random(0.96, 1.03) * unit, flat = Math.sqrt(1 - depth * depth) * fast;
+        make(Math.cos(angle) * flat, Math.sin(angle) * flat, i);
+        sparks[sparks.length - 1].vz = depth * fast; // the spark that make just added
       }
     }
 
@@ -1290,90 +1292,67 @@
       };
     }
 
-    // Fires a rocket out of the head of the flower. The first burst is the flower itself.
+    // Sends up one shell, so that it opens at its place exactly on time. The first one is
+    // the flower itself. The others rise from the ground, slowing down until they open.
+    const CLIMB = 1.15; // seconds
     function launch(number) {
-      const [, wide, tall, kind, share, colors] = ROCKETS[number];
-      const { x, y, size } = fit(...(width > height ? wide : tall), share);
-      const head = flowerHead();
-      if (!number) return kind(head.x, head.y, size, colors);
-      const from = { x: head.x, y: Math.max(head.y, y + height * 0.12) };
-      const rise = Math.max(height * 0.06, from.y - y);
-      const gravity = rise * 1.25, drag = 0.5;
-      // Find the starting speed that runs out right at the target height.
-      let low = 0, high = rise * 6, flight = 1;
-      for (let i = 0; i < 18; i++) {
-        const middle = (low + high) / 2;
-        let speed = middle, climbed = 0;
-        flight = 0;
-        while (speed > 25 * unit) { // where a rocket bursts, see step()
-          speed -= (gravity + speed * drag) / 60;
-          climbed += speed / 60;
-          flight += 1 / 60;
-        }
-        if (climbed < rise) low = middle; else high = middle;
+      const [, wide, tall, kind, share, color, heart] = SHELLS[number], isWide = width > height;
+      const { x, y, size } = fit(...(isWide ? wide : tall), isWide ? share : Math.min(0.9, share * 1.3));
+      if (!number) {
+        const head = flowerHead();
+        return kind(head.x, head.y, size, color, heart);
       }
-      spark(from.x, from.y, ((x - from.x) * drag) / (1 - Math.exp(-drag * flight)), -high, {
-        rocket: (atX, atY) => kind(atX, atY, size, colors), life: 9, drag, gravity: gravity / unit, size: 2.4, color: IVORY, late: IVORY, twinkle: 0,
+      const ground = height * 0.795, rise = ground - y;
+      const fromX = x + (width / 2 - x) * 0.22 + random(-0.02, 0.02) * width;
+      spark(fromX, ground, (x - fromX) / CLIMB, (-2 * rise) / CLIMB, {
+        rocket: () => kind(x, y, size, color, heart), life: 9, drag: 0, gravity: (2 * rise) / CLIMB ** 2 / unit, size: 2.2, color: IVORY, late: IVORY, twinkle: 0,
       });
     }
 
-    // Some sparks of every burst carry a character.
-    const riding = () => ({ sign: pick(SIGNS) });
+    // A few sparks of every burst carry a character.
+    const riding = (i) => (i % 26 ? {} : { sign: pick(SIGNS) });
 
-    // The big round shell: a dense ball of stars with long trails, a gold heart,
-    // and stars inside it that split into small bursts of their own.
-    function shell(x, y, size, colors) {
-      const turn = random(0, Math.PI * 2), full = Math.sqrt(size);
-      sphere(amount(560 * full), 560 * size, (vx, vy, angle, i) => {
-        const sector = Math.floor(((angle + turn) / (Math.PI * 2)) * colors.length * 2 + random(-1, 1) + colors.length * 2);
-        spark(x, y, vx, vy, { color: colors[sector % colors.length], late: GOLD, life: random(2, 3.3), size: random(1.2, 2), star: i % 2, crackles: i % 45 === 0, ...(i % 7 ? {} : riding()) });
-      });
-      sphere(amount(200 * full), 330 * size, (vx, vy) =>
-        spark(x, y, vx * random(0.4, 1), vy * random(0.4, 1), { color: pick(GOLDS), life: random(1.4, 2.5) }));
-      const splits = Math.round(13 * full);
-      for (let i = 0; i < splits; i++) {
-        const angle = turn + i * 2.4, speed = 470 * Math.sqrt((i + 0.6) / splits) * size * unit;
-        spark(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, { color: IVORY, size: 1.6, life: random(0.55, 1.15), twinkle: 0, pops: size });
+    // The round shell: one color that opens fast, hangs in the air, droops and goes out
+    // together. Some have a small heart in a second color.
+    function shell(x, y, size, color, heart) {
+      sphere(amount(400 * Math.sqrt(size)), 800 * size, (vx, vy, i) =>
+        spark(x, y, vx, vy, { color, late: color, life: random(1.75, 2.15), size: 2.2, drag: 2.55, gravity: 95, twinkle: 0.12, star: 1, ...riding(i) }));
+      if (heart) {
+        sphere(amount(90 * Math.sqrt(size)), 340 * size, (vx, vy) =>
+          spark(x, y, vx, vy, { color: heart, late: heart, life: random(1.3, 1.6), size: 2, drag: 2.55, gravity: 95, twinkle: 0.12, star: 1 }));
       }
-    }
-
-    // One of the small bursts inside a shell: a ball of bright dots in one color.
-    function split(x, y, size) {
-      const color = pick([PINK, MAGENTA, VIOLET, CYAN, GOLD]);
-      sphere(amount(44), 215 * size, (vx, vy) =>
-        spark(x, y, vx, vy, { color, late: color, life: random(0.9, 1.7), size: 1.7, drag: 2.6, gravity: 70, twinkle: 0.35, star: 1 }));
     }
 
     function crackle(x, y, count = 26, speed = 170) {
       const color = pick([GOLD, PINK, MAGENTA, VIOLET, CYAN]);
       sphere(amount(count), speed, (vx, vy) =>
-        spark(x, y, vx * random(0.5, 1), vy * random(0.5, 1), { color, life: random(0.5, 1.25), size: 1.1, drag: 2.6, twinkle: 0.9 }));
+        spark(x, y, vx, vy, { color, life: random(0.7, 1.2), size: 1.1, drag: 2.6, twinkle: 0.5 }));
     }
 
-    // Golden rain: slow, heavy sparks that arch over and hang on the way down.
+    // The golden willow: heavy stars with long tails that arch over and hang down.
     function willow(x, y, size) {
-      sphere(amount(470 * Math.sqrt(size)), 430 * size, (vx, vy, angle, i) =>
-        spark(x, y, vx * random(0.55, 1), vy * random(0.55, 1) - 40 * unit, {
-          color: pick(GOLDS), late: pick([GOLD, AMBER]), life: random(2.5, 3.7), size: random(1.1, 1.9),
-          drag: 1.15, gravity: 105, twinkle: 0.45, sheds: 1, star: i % 2, ...(i % 9 ? {} : riding()),
+      sphere(amount(260 * Math.sqrt(size)), 505 * size, (vx, vy, i) =>
+        spark(x, y, vx, vy - 30 * unit, {
+          color: GOLD, late: AMBER, life: random(2.3, 2.9), size: 2.1, drag: 1.6, gravity: 120, twinkle: 0.25, star: 1, ...riding(i),
         }));
     }
 
     const ember = (x, y, options) => spark(x, y, random(-12, 12) * unit, random(0, 30) * unit,
       { color: pick([GOLD, AMBER]), late: EMBER, life: random(0.5, 1.4), size: 0.9, gravity: 70, twinkle: 0.8, ...options });
 
-    // When (seconds), where (shares of the screen, on wide and on tall screens), what,
-    // how big (share of the shorter side of the screen) and its colors.
-    const ROCKETS = [
-      [RELEASE + 0.05, [0.5, 0.36], [0.5, 0.38], shell, 0.64, [GOLD, PINK, CYAN, VIOLET]],
-      [RELEASE + 0.3, [0.18, 0.4], [0.3, 0.22], shell, 0.78, [MAGENTA, GOLD]],
-      [RELEASE + 0.55, [0.82, 0.38], [0.68, 0.58], shell, 0.8, [CYAN, VIOLET]],
-      [RELEASE + 1.15, [0.5, 0.4], [0.5, 0.4], shell, 0.84, [GOLD, PINK, GOLD, VIOLET]],
-      [RELEASE + 1.5, [0.1, 0.26], [0.22, 0.66], shell, 0.46, [CYAN, GOLD]],
-      [RELEASE + 1.65, [0.9, 0.26], [0.78, 0.16], shell, 0.46, [PINK, GOLD]],
-      [RELEASE + 2.1, [0.22, 0.4], [0.34, 0.28], willow, 0.8],
-      [RELEASE + 2.3, [0.78, 0.4], [0.66, 0.56], willow, 0.8],
-      [RELEASE + 2.5, [0.5, 0.38], [0.5, 0.42], willow, 0.84],
+    // When each shell opens (seconds), where (shares of the screen, on wide and on tall
+    // screens), what, how big (share of the shorter side), its color and its heart.
+    // A shell only opens near another one once that one is going out.
+    const SHELLS = [
+      [RELEASE + 0.05, [0.5, 0.36], [0.5, 0.38], shell, 0.6, GOLD],
+      [RELEASE + 1.6, [0.21, 0.36], [0.4, 0.24], shell, 0.72, MAGENTA],
+      [RELEASE + 2.2, [0.79, 0.34], [0.6, 0.6], shell, 0.72, CYAN],
+      [RELEASE + 3.3, [0.5, 0.4], [0.5, 0.4], shell, 0.86, VIOLET, GOLD],
+      [RELEASE + 4, [0.15, 0.28], [0.34, 0.17], shell, 0.54, PINK],
+      [RELEASE + 4.25, [0.85, 0.28], [0.66, 0.66], shell, 0.54, CYAN, IVORY],
+      [RELEASE + 5.2, [0.5, 0.36], [0.5, 0.38], willow, 0.88],
+      [RELEASE + 5.7, [0.15, 0.4], [0.36, 0.69], willow, 0.58],
+      [RELEASE + 5.7, [0.85, 0.4], [0.64, 0.14], willow, 0.58],
     ];
 
     /* ----- The flower -----
@@ -1400,9 +1379,9 @@
       const roomX = (width / 2 - panLimit().x) / CLOSEST - Math.abs(x - width / 2) * 1.02 - 12;
       const roomY = goY < 0 ? y - height * EYE * (1 - 1 / CLOSEST) - height * 0.03 : height * EYE + (height * (1 - EYE)) / CLOSEST - y - height * 0.09;
       const most = Math.min(760 * unit, (Math.max(0, roomX) / Math.abs(goX)) * drag, (Math.max(0, roomY) / Math.abs(goY)) * drag * 0.9);
-      const speed = most * Math.sqrt(random(0.1, 1)), color = pick([IVORY, GOLD, GOLD, GOLD, AMBER, PINK, MAGENTA]);
+      const speed = most * Math.sqrt(random(0.1, 1)), color = pick([IVORY, GOLD, GOLD, AMBER]);
       spark(x, y, goX * speed, goY * speed - 30 * unit, {
-        z: z * 0.5, sign: Math.random() < 0.3 ? pick(SIGNS) : "", color, late: pick([GOLD, AMBER]), life: random(0.8, 1.7), size: random(1, 1.6), drag, gravity: 60, twinkle: 0.2,
+        z: z * 0.5, sign: Math.random() < 0.12 ? pick(SIGNS) : "", color, late: pick([GOLD, AMBER]), life: random(0.8, 1.7), size: random(1, 1.6), drag, gravity: 60, twinkle: 0.2,
       });
     }
 
@@ -1454,14 +1433,15 @@
       context.globalAlpha = 1;
     }
 
-    // Bright tips, so that every big burst is made of stars.
+    // Bright tips, so that every burst is made of stars: a pale tint of its own color.
+    const pale = (color) => color.split(" ").map((part) => Math.round(+part * 0.5 + 127)).join(" ");
     function drawStars() {
-      const size = 1.9 * Math.max(0.75, unit), groups = new Map();
+      const size = 2.5 * Math.max(0.75, unit), groups = new Map();
       for (const p of sparks) {
         if (!p.star || p.age < 0.25) continue;
         const left = 1 - p.age / p.life, [x, y] = sway(p);
-        const alpha = Math.min(1, left * 2, p.age * 1.3) * (left < 0.6 && Math.random() < p.twinkle ? 0.25 : 0.9);
-        const look = `${left > 0.45 ? "255 246 226" : p.late}|${Math.ceil(alpha * 6) / 6}`;
+        const alpha = Math.min(1, left * 2.6, p.age * 1.3) * (p.vz < 0 ? 0.5 : 1) * (left < 0.6 && Math.random() < p.twinkle ? 0.25 : 0.9);
+        const look = `${left > 0.55 ? pale(p.color) : p.late}|${Math.ceil(alpha * 6) / 6}`;
         let path = groups.get(look);
         if (!path) groups.set(look, path = new Path2D());
         path.rect(x - size / 2, y - size / 2, size, size);
@@ -1586,22 +1566,16 @@
         p.y += p.vy * dt;
         p.z += p.vz * dt;
         if (p.rocket) {
-          for (let i = 0; i < 3; i++) {
-            if (Math.random() < 60 * dt * detail) {
-              spark(p.x, p.y, random(-26, 26) * unit, random(20, 120) * unit - p.vy * 0.05,
-                { color: pick(GOLDS), late: EMBER, life: random(0.3, 1), size: 1, gravity: 90, twinkle: 0.8 });
-            }
+          for (let n = 110 * dt * detail; n > Math.random(); n--) {
+            spark(p.x, p.y, random(-9, 9) * unit, random(10, 70) * unit, { color: GOLD, late: EMBER, life: random(0.25, 0.7), size: 1.1, gravity: 60, twinkle: 0.5 });
           }
           if (p.vy > -25 * unit) {
             p.rocket(p.x, p.y);
             continue;
           }
         } else if (p.age > p.life) {
-          if (p.pops) split(p.x, p.y, p.pops);
-          if (p.crackles && p.y < height * 0.8) crackle(p.x, p.y, 9, 110);
           continue;
         }
-        if (p.sheds && p.age > 0.7 && Math.random() < p.sheds * dt) ember(p.x, p.y, { z: p.z, life: random(0.3, 0.8) });
         if (p.y < height * (1 + MARGIN) + 20) alive.push(p);
       }
       sparks = alive.concat(sparks);
@@ -1615,7 +1589,7 @@
       // Fade the trails. The small subtraction clears what rounding would leave behind.
       ink.globalAlpha = 1;
       ink.globalCompositeOperation = "source-over";
-      ink.fillStyle = `rgb(0 0 0 / ${1 - Math.exp(-(clock < YEAR_AT - 0.5 ? 0.95 : 1.6) * dt)})`; // trails last longer in the finale
+      ink.fillStyle = `rgb(0 0 0 / ${1 - Math.exp(-(clock < RELEASE + 1 ? 1.5 : clock < RELEASE + 5.2 ? 2.3 : 1.5) * dt)})`; // short tails keep the shells clear, long ones suit the willows
       ink.fillRect(...inkArea());
       fadeDebt += dt * 60;
       const less = Math.floor(fadeDebt);
@@ -1633,7 +1607,7 @@
       const groups = new Map();
       for (const p of sparks) {
         const left = 1 - p.age / p.life;
-        let alpha = Math.min(1, left * 1.7) * Math.min(1, 0.3 + p.age * 1.6); // dimmer while packed together, so colors stay
+        let alpha = Math.min(1, left * (p.star ? 2.6 : 1.7)) * (p.star && p.vz < 0 ? 0.55 : 1) * Math.min(1, (p.rocket ? 1 : 0.16) + p.age * 1.9); // dimmer while packed together, so colors stay
         if (left < 0.7 && Math.random() < p.twinkle) alpha *= Math.random() < 0.25 ? 1.6 : 0.3;
         const [x, y] = sway(p);
         const look = `${left > 0.5 ? p.color : p.late}|${Math.ceil(Math.min(1, alpha) * 8) / 8}|${Math.round(p.size * 3) / 3}|${p.batch}`;
@@ -1759,7 +1733,7 @@
         clock = flower ? 0 : RELEASE - 0.3;
         const around = (x, y, count) => () => crackle(width * x, height * y, count, 210);
         cues = [
-          ...ROCKETS.map(([at], number) => [at, () => launch(number)]),
+          ...SHELLS.map(([at], number) => [number ? at - CLIMB : at, () => launch(number)]).sort(([a], [b]) => a - b),
           [YEAR_AT, igniteYear],
           [YEAR_FORMED - 0.2, around(0.2, 0.2, 34)],
           [YEAR_FORMED + 0.5, around(0.8, 0.24, 34)],
