@@ -548,9 +548,9 @@
   }
 
   /* ---------- Intro ----------
-     Starts very close to a letter D made of small characters. On click the camera
-     pulls back while the characters catch fire: parts of the D become rockets that
-     burst, golden rain falls, sparks gather into the year, then fall away as the
+     Starts on one solid letter D. On click it dissolves into a deep field of
+     characters, which curve in and form a glowing stem. The stem catches fire and
+     sends up the fireworks, sparks gather into the year, then fall away as the
      title fades in.
      Sparks are drawn onto "ink", a black layer that slowly fades, so everything
      that moves leaves a trail. A small copy of ink, added on top, is their glow.
@@ -560,19 +560,20 @@
 
   function createIntro({ onTitle, onDone }) {
     // The show, in seconds from the click.
-    const YEAR_AT = 6.7;
+    const RELEASE = 3.5; // the stem is complete and catches fire
+    const YEAR_AT = RELEASE + 5.8;
     const YEAR_FORMED = YEAR_AT + 1.5;
     const YEAR_ENDS = YEAR_FORMED + 2.5;
     const TITLE_AT = YEAR_ENDS + 1.5;
     const END = TITLE_AT + 4; // the title takes about 2.7 to settle and shimmer
 
     const IVORY = "255 240 205", GOLD = "255 196 92", AMBER = "255 146 48";
-    const ICE = "150 214 255", ROSE = "255 128 158", EMERALD = "92 226 164";
+    const PINK = "255 122 178", MAGENTA = "255 62 190", VIOLET = "160 108 255", CYAN = "84 226 255";
     const EMBER = "214 92 30";
     const GOLDS = [IVORY, GOLD, GOLD, AMBER];
 
     const EYE = 0.43; // the height the camera looks at, as a share of the screen
-    const MARGIN = 0.14; // the scene continues this far past the edges, for when the camera backs off
+    const MARGIN = 0.05; // the scene continues this far past the edges, for when the camera backs off
 
     const canvas = $("intro");
     const context = canvas.getContext("2d", { alpha: false });
@@ -609,7 +610,7 @@
       context.canvas.width = Math.ceil(width * ratio);
       context.canvas.height = Math.ceil(height * ratio);
       context.setTransform(context.canvas.width / width, 0, 0, context.canvas.height / height, 0, 0);
-      for (const [target, scale] of [[ink, 1], [glow, 1 / 4]]) {
+      for (const [target, scale] of [[ink, 1.2], [glow, 1 / 4]]) {
         target.canvas.width = Math.ceil(width * (1 + MARGIN * 2) * ratio * scale);
         target.canvas.height = Math.ceil(height * (1 + MARGIN * 2) * ratio * scale);
         const scaleX = target.canvas.width / (width * (1 + MARGIN * 2)), scaleY = target.canvas.height / (height * (1 + MARGIN * 2));
@@ -617,7 +618,7 @@
       }
       ink.drawImage(trails, ...inkArea());
       ink.lineCap = "round";
-      if (moved && clock < 0) buildGlyphs();
+      if (moved && clock < RELEASE) buildGlyphs();
       if (moved && letters.length) {
         const spots = sampleYear();
         letters.forEach((letter, i) => Object.assign(letter, spots[i % spots.length]));
@@ -626,38 +627,34 @@
 
     /* ----- The camera ----- */
     const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-    const camera = { depth: Math.log(6.2), speed: 0, zoom: 6.2, yaw: 0, pitch: 0, roll: 0, panX: 0, panY: 0 };
-
-    // The framing during the fireworks. launch() fits every burst into it.
-    const wideZoom = () => clamp(Math.min((width / 2 - 6) / (311 * unit), (height * EYE - 6) / (height * 0.1 + 311 * unit)), 0.83, 0.93);
-    const panLimit = () => ({ x: Math.min(width * 0.05, 70), y: height * 0.02 });
+    const camera = { depth: 0, speed: 0, zoom: 1, yaw: 0, pitch: 0, roll: 0, panX: 0, panY: 0 };
+    const CLOSEST = 1.3; // during the fireworks, which launch() fits into it
+    const panLimit = () => ({ x: width * 0.025, y: height * 0.012 });
 
     function wantedZoom() {
-      if (clock < 0) return MACRO * (1 + 0.02 * Math.sin(time * 0.8));
-      if (clock < 0.35) return MACRO * 1.14; // a short push in before the pull back
-      if (clock < YEAR_FORMED - 0.2) return wideZoom(); // until the last golden rain has come down
-      if (clock < TITLE_AT) return 1 + 0.035 * Math.sin((clock - YEAR_AT) * 1.1);
+      if (clock < 0) return macro * (1 + 0.012 * Math.sin(time * 0.9));
+      if (clock < YEAR_FORMED - 0.3) return 1.23 + 0.05 * Math.sin((clock - RELEASE) * 1.3);
+      if (clock < TITLE_AT) return 1.02 + 0.02 * Math.sin((clock - YEAR_AT) * 1.1);
       return 1.05;
     }
 
     function stepCamera(dt) {
       // A critically damped spring on the logarithm of the zoom, so pulling back feels even all the way.
-      const pull = clock < 0 ? 2 : clock < 0.35 ? 7 : 3;
+      const pull = clock < 0 ? 2 : clock < RELEASE ? 2.15 : 3;
       camera.speed += (pull * pull * (Math.log(wantedZoom()) - camera.depth) - 2 * pull * camera.speed) * dt;
       camera.depth += camera.speed * dt;
       camera.zoom = Math.exp(camera.depth);
-      // Calm over the D, a wide orbit around the fireworks, and steadier while the year is read.
+      // Calm over the D and the stem, a wide orbit around the fireworks, steadier while the year is read.
       const reading = clock > YEAR_AT - 0.4;
-      const open = clamp((2.2 - camera.zoom) / 1.2, 0, 1); // 0 close up, 1 when wide
+      const open = clamp((clock - RELEASE + 0.6) / 1.2, 0, 1);
       const orbit = reading ? 0.3 : 0.3 + 0.7 * open, ease = 1 - Math.exp(-2.2 * dt);
       const around = Math.max(0, clock) * 0.95, limit = panLimit();
       const turn = clock < 0 ? Math.sin(time * 0.5) : Math.sin(around);
-      camera.yaw += (turn * 0.46 * orbit - camera.yaw) * ease;
-      camera.pitch += (Math.sin(time * 0.43 + 1) * 0.2 * orbit - camera.pitch) * ease;
-      camera.roll += (Math.sin(around * 0.8) * 0.04 * open * orbit - camera.roll) * ease;
-      const home = height * (0.5 - EYE) * (1 - open); // close up, the D sits around the start text
+      camera.yaw += (turn * 0.34 * orbit - camera.yaw) * ease;
+      camera.pitch += (Math.sin(time * 0.43 + 1) * 0.16 * orbit - camera.pitch) * ease;
+      camera.roll += (Math.sin(around * 0.8) * 0.035 * open * orbit - camera.roll) * ease;
       camera.panX += (turn * limit.x * open * orbit - camera.panX) * ease;
-      camera.panY += (home + Math.sin(time * 0.61 + 2) * limit.y * open * orbit - camera.panY) * (clock < 0 ? 1 : ease);
+      camera.panY += (Math.sin(time * 0.61 + 2) * limit.y * open * orbit - camera.panY) * ease;
       if (reading) { // the year always stays between the edges
         const slack = Math.max(0, width / 2 - 6 - width * 0.41 * camera.zoom);
         camera.panX = clamp(camera.panX, -slack, slack);
@@ -690,25 +687,30 @@
       }
     }
 
-    // Fits a burst into the wide framing, wherever the camera is in its orbit:
-    // first a little smaller, then closer to the middle.
-    function fit(x, y, size) {
-      const zoom = wideZoom(), limit = panLimit(), edge = 8;
-      const reach = () => 350 * size * unit; // the furthest spark, its crackle and the sway included
-      const halfWide = (width / 2 - edge - limit.x - height * 0.014) / zoom;
-      const above = (height * EYE - edge - limit.y - width * 0.012) / zoom;
-      const smallest = size * 0.6;
-      let aside = Math.abs(x - 0.5) * width;
-      while (size > smallest && (aside + reach() > halfWide || reach() > above)) size *= 0.97;
-      aside = Math.max(0, Math.min(aside, halfWide - reach()));
-      return { x: width / 2 + Math.sign(x - 0.5) * aside, y: Math.max(height * y, height * EYE - above + reach()), size };
+    // Turns "how much of the screen" into a place and a size, so that a burst is as
+    // big as possible and still inside the screen wherever the camera is in its orbit.
+    function fit(x, y, share) {
+      const limit = panLimit(), edge = 6, seen = 1.23; // seen: the usual zoom
+      const radius = (Math.min(width, height) / 2) * share;
+      const size = radius / seen / (330 * unit);
+      const reach = 352 * size * unit; // the furthest spark and its crackle
+      const roomX = (width / 2 - edge - limit.x) / CLOSEST - reach;
+      const up = (height * EYE - edge - limit.y) / CLOSEST - reach, down = (height * (1 - EYE) - edge - limit.y) / CLOSEST - reach;
+      const inside = (offset, low, high) => (low > high ? (low + high) / 2 : clamp(offset, low, high));
+      return {
+        x: width / 2 + inside(((x - 0.5) * width) / seen, -roomX, roomX),
+        y: height * EYE + inside(((y - EYE) * height) / seen, -up, down), size,
+      };
     }
 
-    // Fires a rocket out of the D.
+    // Fires a rocket out of the stem, from the tip closest to where it is going.
     function launch(number) {
-      const [, shareX, shareY, kind, wanted, colors] = ROCKETS[number];
-      const { x, y, size } = fit(shareX, shareY, wanted);
-      const from = takeFromD(number, x, y);
+      const [, wide, tall, kind, share, colors] = ROCKETS[number];
+      const { x, y, size } = fit(...(width > height ? wide : tall), share);
+      const tips = branches.map((branch) => stemPlace(branch.at(1))).filter((tip) => tip[1] > y + height * 0.05);
+      const near = (tip) => Math.hypot(tip[0] - x, tip[1] - y);
+      const [fromX, fromY] = tips.sort((a, b) => near(a) - near(b))[0] || stemPlace([0, 0.3]);
+      const from = { x: fromX, y: fromY };
       const rise = Math.max(height * 0.06, from.y - y);
       const gravity = rise * 1.25, drag = 0.5;
       // Find the starting speed that runs out right at the target height.
@@ -729,19 +731,19 @@
     }
 
     // Some sparks of every burst carry a character.
-    const riding = () => ({ sign: pick(SIGNS), signSize: cell * 1.3 });
+    const riding = () => ({ sign: pick(SIGNS) });
 
     // The big round shell: gold heart, colored rim, and satellites that pop at the edge.
     function shell(x, y, size, colors) {
       burstsSeen++;
       const turn = random(0, Math.PI * 2);
-      sphere(amount(400 * size), 560 * size, (vx, vy, angle, i) => {
+      sphere(amount(400 * Math.sqrt(size)), 560 * size, (vx, vy, angle, i) => {
         const sector = Math.floor(((angle + turn) / (Math.PI * 2)) * colors.length * 2 + random(-1, 1) + colors.length * 2);
         spark(x, y, vx, vy, { color: colors[sector % colors.length], late: GOLD, life: random(1.5, 2.6), size: random(1.1, 1.8), ...(i % 6 ? {} : riding()) });
       });
-      sphere(amount(190 * size), 300 * size, (vx, vy) =>
+      sphere(amount(190 * Math.sqrt(size)), 300 * size, (vx, vy) =>
         spark(x, y, vx * random(0.4, 1), vy * random(0.4, 1), { color: pick(GOLDS), life: random(1.2, 2.2) }));
-      const satellites = Math.round(11 * size);
+      const satellites = Math.round(11 * Math.sqrt(size));
       for (let i = 0; i < satellites; i++) {
         const angle = turn + ((i + random(-0.2, 0.2)) / satellites) * Math.PI * 2;
         const speed = 620 * size * unit;
@@ -751,7 +753,7 @@
 
     function crackle(x, y, count = 26, speed = 170) {
       burstsSeen++;
-      const color = pick([IVORY, GOLD, ICE, ROSE]);
+      const color = pick([GOLD, PINK, MAGENTA, VIOLET, CYAN]);
       sphere(amount(count), speed, (vx, vy) =>
         spark(x, y, vx * random(0.5, 1), vy * random(0.5, 1), { color, life: random(0.5, 1.25), size: 1.1, drag: 2.6, twinkle: 0.9 }));
     }
@@ -759,7 +761,7 @@
     // Golden rain: slow, heavy sparks that arch over and hang on the way down.
     function willow(x, y, size) {
       burstsSeen++;
-      sphere(amount(330 * size), 400 * size, (vx, vy, angle, i) =>
+      sphere(amount(330 * Math.sqrt(size)), 400 * size, (vx, vy, angle, i) =>
         spark(x, y, vx * random(0.55, 1), vy * random(0.55, 1) - 40 * unit, {
           color: pick(GOLDS), late: pick([GOLD, AMBER]), life: random(2.8, 4.6), size: random(1, 1.7),
           drag: 1.15, gravity: 105, twinkle: 0.45, sheds: 1.3, ...(i % 8 ? {} : riding()),
@@ -769,24 +771,31 @@
     const ember = (x, y, options) => spark(x, y, random(-12, 12) * unit, random(0, 30) * unit,
       { color: pick([GOLD, AMBER]), late: EMBER, life: random(0.5, 1.4), size: 0.9, gravity: 70, twinkle: 0.8, ...options });
 
-    // When (seconds), where (shares of the screen), what, how big and its colors.
+    // When (seconds), where (shares of the screen, on wide and on tall screens), what,
+    // how big (share of the shorter side of the screen) and its colors.
     const ROCKETS = [
-      [0.5, 0.5, 0.33, shell, 1, [ICE, ROSE, AMBER, EMERALD]],
-      [1.85, 0.18, 0.3, shell, 0.6, [ROSE, AMBER]],
-      [2.25, 0.83, 0.26, shell, 0.66, [ICE, EMERALD]],
-      [3.4, 0.5, 0.31, willow, 1.1],
-      [3.9, 0.16, 0.26, willow, 0.75],
-      [4.1, 0.84, 0.24, willow, 0.75],
+      [RELEASE - 0.25, [0.5, 0.48], [0.5, 0.4], shell, 0.84, [GOLD, PINK, CYAN, VIOLET]],
+      [RELEASE + 0.9, [0.2, 0.36], [0.3, 0.2], shell, 0.56, [MAGENTA, GOLD]],
+      [RELEASE + 1.2, [0.8, 0.34], [0.68, 0.6], shell, 0.58, [CYAN, VIOLET]],
+      [RELEASE + 2.2, [0.5, 0.44], [0.5, 0.36], willow, 0.84],
+      [RELEASE + 2.7, [0.17, 0.4], [0.32, 0.6], willow, 0.6],
+      [RELEASE + 2.9, [0.83, 0.38], [0.68, 0.2], willow, 0.6],
     ];
 
-    /* ----- The letter D -----
-       Built from small characters in a tight grid, among other shifting characters.
-       They are written as real text on every frame, through the camera, so they are
-       sharp at any zoom. After the click they catch fire and become the fireworks. */
-    const MACRO = 5; // how close the camera is before the click
-    const D_SIGNS = "DDDDDD7oM2027", SIGNS = "ABCEFGHJKLMNPQRSTUVWXYZ0123456789#%&*+=<>/[]{}@$?";
-    const signFont = (size) => `500 ${size}px "JetBrains Mono", ui-monospace, monospace`;
-    let glyphs = [], cell = 5, quiet = [], quietAge = 0; // quiet: boxes on screen where page text is
+    /* ----- The opening -----
+       A solid D fills the view. On click the camera pulls far back in one move: the
+       D turns out to be one character on a curved sheet of thousands, the sheet
+       rolls up into the bark of a stem, and the stem grows branches and catches fire.
+       Every character has a place in 3D and is written as real text at its size on
+       screen, so it is sharp at any distance. */
+    const SIGNS = "ABCDEFGHJKLMNPQRSTUVWXYZabdeghkmnqrstwxz0123456789#%&*+=<>/[]{}@$?";
+    const COLUMNS = 30; // characters around the foot of the stem
+    const signFont = (size) => `700 ${size}px "JetBrains Mono", ui-monospace, monospace`;
+    const mix = (from, to, share) => from + (to - from) * share;
+    const smooth = (value) => clamp(value, 0, 1) ** 2 * (3 - 2 * clamp(value, 0, 1));
+    let glyphs = [], branches = [], stemSize = 1, macro = 100; // macro: how close the camera is before the click
+    let signSize = 3, foot = { x: 0, y: 0, z: 0 }; // foot: where the D sits on the stem
+    let glyphsSeen = 1, quiet = [], quietAge = 0; // quiet: boxes on screen where page text is
 
     const textBox = (element) => {
       const range = document.createRange();
@@ -794,76 +803,121 @@
       return range.getBoundingClientRect();
     };
 
-    function buildGlyphs() {
-      // Sizes as they look before the click. The inside of the D is wide enough for the start text.
-      const wide = Math.min(width * 0.9, Math.max(height * 0.66, textBox($("overlay-hint")).width * 1.6 + 30));
-      const tall = Math.min(height * 0.78, wide * 1.18);
-      const close = Math.min(wide, tall) / 22;
-      const columns = Math.round(wide / close), rows = Math.round(tall / close), stroke = width < 600 ? 3 : 4;
-      cell = close / MACRO;
+    // The stem: curves as [start, bend, end], in shares of its height, x from the middle and y upwards.
+    function growBranches() {
+      const curve = (points, thick, thin, from, to) => ({ // thick, thin: radius at both ends; from, to: when it grows
+        thick, thin, from, to,
+        at: (t) => [0, 1].map((i) => (1 - t) ** 2 * points[0][i] + 2 * (1 - t) * t * points[1][i] + t * t * points[2][i]),
+        along: (t) => [0, 1].map((i) => 2 * (1 - t) * (points[1][i] - points[0][i]) + 2 * t * (points[2][i] - points[1][i])),
+      });
+      const low = curve([[0.07, 0], [0.07, 0.24], [0, 0.48]], 0.024, 0.017, 0, 0), high = curve([[0, 0.48], [-0.07, 0.72], [-0.01, 1]], 0.017, 0.005, 0, 0);
+      const list = [low, high];
+      for (const [at, side, long] of [[0.2, -1, 0.44], [0.4, 1, 0.38], [0.62, -1, 0.27], [0.78, 1, 0.19]]) {
+        const [x, y] = at < 0.48 ? low.at(at / 0.48) : high.at((at - 0.48) / 0.52);
+        const branch = curve([[x, y], [x + side * long * 0.66, y + long * 0.1], [x + side * long * 0.86, y + long * 0.68]], 0.011, 0.004, at * 0.6, at * 0.6 + 0.5);
+        list.push(branch);
+        if (long < 0.25) continue;
+        // A twig that curls the other way, and a small one under it.
+        const [twigX, twigY] = branch.at(0.55), [lowX, lowY] = branch.at(0.36), twig = long * 0.46;
+        list.push(curve([[twigX, twigY], [twigX + side * twig * 0.1, twigY + twig * 0.6], [twigX - side * twig * 0.36, twigY + twig * 0.86]], 0.006, 0.003, at * 0.6 + 0.25, at * 0.6 + 0.6));
+        list.push(curve([[lowX, lowY], [lowX + side * twig * 0.7, lowY - twig * 0.1], [lowX + side * twig * 0.95, lowY + twig * 0.26]], 0.006, 0.003, at * 0.6 + 0.2, at * 0.6 + 0.55));
+      }
+      return list;
+    }
 
-      // Inside a D with its edge moved in by "inset" cells.
-      const inD = (column, row, inset) => {
-        const left = -columns / 2 + inset, right = columns / 2 - 0.4 - inset, half = rows / 2 - inset;
-        const turn = -columns * 0.02; // where the bowl starts to curve
-        if (column < left || Math.abs(row) > half) return false;
-        return column < turn || ((column - turn) / (right - turn)) ** 2 + (row / half) ** 2 <= 1;
-      };
-      const acrossView = width / 2 / close, downView = height / 2 / close;
+    // From shares of the stem to places in the scene.
+    const stemPlace = ([x, y]) => [width / 2 + x * stemSize, height * 0.7 - y * stemSize];
+
+    function buildGlyphs() {
+      stemSize = Math.min(height * 0.5, width * 0.8);
+      branches = growBranches();
+      signSize = (branches[0].thick * stemSize * Math.PI * 2) / COLUMNS / 0.58;
+      const [x, y] = stemPlace(branches[0].at(0));
+      foot = { x, y, z: branches[0].thick * stemSize };
+      const capital = Math.min(height * 0.46, width * 0.8); // how tall the D is before the click
+      macro = capital / 0.73 / signSize;
+      if (clock < 0) camera.depth = Math.log(macro);
+      $("overlay-hint").style.top = `${height * EYE + capital / 2 + clamp(height * 0.1, 48, 84)}px`;
+
+      const gap = signSize * 0.66; // between rows
       glyphs = [];
-      for (let row = -Math.ceil(downView * 1.5); row <= downView * 1.5; row++) {
-        for (let column = -Math.ceil(acrossView * 1.5); column <= acrossView * 1.5; column++) {
-          const isD = inD(column, row, 0) && !inD(column, row, stroke);
-          const far = Math.hypot(column / acrossView, row / downView);
-          const near = inD(column, row, -1.2); // a clear line around the D keeps its shape crisp
-          if (!isD && (near || Math.random() > 0.5 * Math.exp(-far * far * 0.9))) continue;
-          glyphs.push({
-            isD, x: width / 2 + column * cell, y: height * EYE + row * cell, z: isD ? 0 : random(-14, 6) * cell / 5,
-            sign: pick(isD ? D_SIGNS : SIGNS), next: random(0, 2),
-            color: isD ? mixTone((row / rows) + 0.5) : pick([ICE, ROSE, EMERALD, GOLD, AMBER]),
-            light: isD ? random(0.86, 1) : random(0.16, 0.5),
-            rocket: Math.floor(random(0, ROCKETS.length)), // the rocket that this part of the D becomes
-            burnsAt: isD ? Infinity : 0.5 + Math.min(1.5, far) * 0.8 + random(0, 0.35),
-          });
+      for (const branch of branches) {
+        const isTrunk = branch.to === 0;
+        let t = 0;
+        while (t < 1) {
+          const [sideX, sideY] = branch.along(t), long = Math.hypot(sideX, sideY);
+          const radius = mix(branch.thick, branch.thin, t) * stemSize;
+          const [x, y] = stemPlace(branch.at(t));
+          const around = Math.max(5, Math.round((radius * Math.PI * 2) / signSize / 0.58));
+          for (let i = 0; i < around; i++) {
+            const turn = (i / around) * Math.PI * 2 - (around % 2 ? Math.PI * (1 - 1 / around) : Math.PI);
+            const isD = branch === branches[0] && t === 0 && Math.abs(turn) < 0.01;
+            if (!isTrunk && Math.cos(turn) < 0) continue; // never seen
+            glyphs.push({
+              isD, isTrunk, branch, t, x, y, radius, turn, acrossX: sideY / long, acrossY: sideX / long,
+              lean: Math.atan2(sideX, sideY), sign: isD ? "D" : pick(SIGNS), next: random(0, 1.5),
+              looseX: random(-0.5, 0.5), looseY: random(-0.4, 0.4), looseZ: random(-3.2, 1.8),
+              light: random(0.62, 1), tone: Math.floor(random(0, 3)),
+              burnsAt: RELEASE + (isTrunk ? y : stemPlace(branch.at(0))[1]) / height * -0.5 + 0.35 + t * (isTrunk ? 0 : 0.2) + random(0, 0.25),
+            });
+          }
+          t += gap / (long * stemSize);
         }
       }
     }
 
-    // The D runs from ivory at the top to gold at the bottom.
-    const mixTone = (share) => [255, 246 - 48 * share, 224 - 116 * share].map(Math.round).join(" ");
+    // How far the sheet has rolled up (1 is a round stem) and how far the camera looks up along it.
+    const rolled = () => mix(0.16, 1, smooth((clock - 0.85) / 1.15));
+    const tilt = () => 0.98 * smooth(clock / 0.6) * (1 - smooth((clock - 0.9) / 1.3));
 
-    function burn(glyph, aimX, aimY) {
-      const { x, y, z, sign, color, isD } = glyph;
-      const angle = Math.atan2(y - height * EYE, x - width / 2) + random(-0.5, 0.5);
-      const speed = random(90, 420) * unit;
-      spark(x, y, Math.cos(angle) * speed + (aimX || 0), Math.sin(angle) * speed + (aimY || 0) - 40 * unit, {
-        z, sign, signSize: cell * 1.3, color: isD ? IVORY : color, late: isD ? GOLD : color, life: random(0.7, 1.5), size: 1.2, drag: 2, gravity: 90, twinkle: 0.2,
+    // From a place in 3D to the screen: [x, y, size]. Close up the view is centered on the D;
+    // as the camera backs off it settles into the same view as the fireworks.
+    function project(x, y, z, look) {
+      const { zoom, yaw } = camera;
+      const sideways = (x - foot.x) * zoom, down = (y - foot.y) * zoom, near = (z - foot.z) * zoom;
+      const a = sideways * Math.cos(yaw) + near * Math.sin(yaw), depth = near * Math.cos(yaw) - sideways * Math.sin(yaw);
+      const b = down * look.cos - depth * look.sin, towards = depth * look.cos + down * look.sin;
+      const size = look.far / Math.max(look.far * 0.12, look.far - towards);
+      const c = look.offX + a * size, d = look.offY + b * size;
+      return [look.midX + c * look.rollCos - d * look.rollSin, look.midY + c * look.rollSin + d * look.rollCos, size];
+    }
+
+    function viewpoint() {
+      const settle = Math.min(camera.zoom, 1.35) * smooth((clock - 0.2) / 1.9), angle = tilt();
+      return {
+        cos: Math.cos(angle), sin: Math.sin(angle), far: Math.max(height, width * 0.7),
+        offX: (foot.x - width / 2) * settle, offY: (foot.y - height * EYE) * settle,
+        midX: width / 2 + camera.panX, midY: height * EYE + camera.panY,
+        rollCos: Math.cos(camera.roll), rollSin: Math.sin(camera.roll),
+      };
+    }
+
+    // A character of the stem turns into a spark that flies away from the stem.
+    function burn({ sign, x, y }) {
+      const angle = Math.atan2(y - height * 0.46, (x - width / 2) * 1.4) + random(-2, 2);
+      const goX = Math.cos(angle), goY = Math.sin(angle), drag = 2.4;
+      // No faster than the distance to the edge of the screen allows.
+      const roomX = (width / 2 - panLimit().x) / CLOSEST - Math.abs(x - width / 2) * 1.02 - 12;
+      const roomY = goY < 0 ? y - height * EYE * (1 - 1 / CLOSEST) - height * 0.03 : height * EYE + (height * (1 - EYE)) / CLOSEST - y - height * 0.09;
+      const most = Math.min(450 * unit, (Math.max(0, roomX) / Math.abs(goX)) * drag, (Math.max(0, roomY) / Math.abs(goY)) * drag * 0.9);
+      const speed = most * Math.sqrt(random(0.04, 1)), color = pick([IVORY, GOLD, GOLD, PINK, VIOLET]);
+      spark(x, y, goX * speed, goY * speed - 30 * unit, {
+        sign: Math.random() < 0.5 ? sign : "", color, late: color, life: random(0.7, 1.5), size: 1.2, drag, gravity: 60, twinkle: 0.2,
       });
     }
 
-    // Takes the part of the D that belongs to a rocket, lights it, and says where the rocket starts.
-    function takeFromD(number, towardsX, towardsY) {
-      const part = glyphs.filter((glyph) => glyph.isD && glyph.rocket === number);
-      const from = part.length ? pick(part) : { x: width / 2, y: height * EYE };
-      for (const glyph of part) {
-        glyph.burnsAt = clock + random(0, 0.35);
-        glyph.aimX = (towardsX - from.x) * 0.9;
-        glyph.aimY = (towardsY - from.y) * 0.9;
-      }
-      return from;
-    }
-
     function stepGlyphs(dt) {
-      if (!glyphs.length) return;
+      if (clock < 0 || !glyphs.length) return;
+      const share = (240 * detail) / glyphs.length;
       for (const glyph of glyphs) {
-        glyph.next -= dt * (clock < 0 ? 1 : 5); // restless once clicked
-        if (glyph.next < 0) {
-          glyph.sign = pick(glyph.isD ? D_SIGNS : SIGNS);
-          glyph.next = glyph.isD ? random(0.8, 4) : random(0.2, 2.2);
+        glyph.next -= dt;
+        if (glyph.next < 0 && !glyph.isD) {
+          glyph.sign = pick(SIGNS);
+          glyph.next = random(0.15, 1.4);
         }
-        if (clock > glyph.burnsAt) burn(glyph, glyph.aimX, glyph.aimY);
+        if (clock > glyph.burnsAt && Math.random() < share) burn(glyph);
       }
-      if (clock > 0) glyphs = glyphs.filter((glyph) => clock <= glyph.burnsAt);
+      if (clock > RELEASE - 0.5) glyphs = glyphs.filter((glyph) => clock <= glyph.burnsAt);
     }
 
     // Characters keep clear of the page text that sits on top of them.
@@ -876,59 +930,128 @@
       return clear;
     }
 
-    function drawSigns() {
-      if (glyphs.length && quietAge-- <= 0) {
+    // How far a branch has grown, from 0 to 1.
+    const grown = ({ from, to }) => (to ? smooth((clock - 1.9 - from) / (to - from)) : 1);
+
+    // The stem grows no faster than the camera makes room for it.
+    const roomAbove = (look) => look.midY + look.offY - height * 0.05;
+
+    // A narrow glow along the stem.
+    function drawStemGlow(look) {
+      const light = smooth((clock - 1.5) / 1) * (1 - smooth((clock - RELEASE) / 0.35));
+      if (light <= 0) return;
+      context.lineCap = "butt";
+      context.lineJoin = "round";
+      context.strokeStyle = `rgb(${AMBER})`;
+      for (const branch of branches) {
+        let end = grown(branch);
+        if (!branch.to) { // both halves of the trunk, as far as they show
+          const [low, high] = [branch.at(0)[1], branch.at(1)[1]];
+          end = clamp((roomAbove(look) / camera.zoom / stemSize - 0.07 - low) / (high - low), 0, 1);
+        }
+        if (end <= 0) continue;
+        const line = new Path2D();
+        for (let i = 0; i <= 14; i++) line[i ? "lineTo" : "moveTo"](...project(...stemPlace(branch.at((i / 14) * end)), 0, look).slice(0, 2));
+        for (const [wider, strength] of [[13, 0.05], [7, 0.08], [3, 0.12]]) {
+          context.globalAlpha = strength * light;
+          context.lineWidth = (branch.thick + branch.thin) * stemSize * camera.zoom + wider * Math.max(0.7, unit);
+          context.stroke(line);
+        }
+      }
+    }
+
+    function drawGlyphs(look) {
+      if (!glyphs.length) return;
+      if (quietAge-- <= 0) {
         quietAge = 20;
         quiet = [clock < 0.3 ? "overlay-hint" : "overlay-skip", "intro-status", "intro-timer"].map((id) => textBox($(id)));
       }
-      const scaleX = camera.zoom * Math.cos(camera.yaw), scaleY = camera.zoom * Math.cos(camera.pitch);
-      const middleX = width / 2 + camera.panX, middleY = height * EYE + camera.panY, edge = cell * camera.zoom;
+      const shown = smooth((clock - 0.16) / 0.42), curl = rolled(), loose = (1 - curl) * signSize * 1.2;
+      // White close up, warmer as the stem forms, and white-hot just before it bursts.
+      const warm = smooth((clock - 1.1) / 1.3);
+      const tones = [[255, 244, 224, 255, 196, 92], [250, 246, 238, 255, 214, 140], [235, 238, 246, 244, 158, 70]]
+        .map((c) => `rgb(${[0, 1, 2].map((i) => Math.round(mix(c[i], c[i + 3], warm))).join(" ")})`).concat("rgb(255 252 240)");
+      const view = Math.max(height, width * 0.8),
+        reach = mix(0.66 * view, roomAbove(look), smooth((clock - 0.8) / 0.6)), soft = mix(0.4 * view, 0.07 * height, warm);
+      const bySize = new Map(); // changing the font is slow, so characters of one size go together
+      let theD = null;
+      glyphsSeen = 0;
+      for (const glyph of glyphs) {
+        const { isD, isTrunk, radius, branch } = glyph;
+        if (isD) theD = glyph;
+        else if (shown <= 0) continue;
+        // On the trunk, the sheet is almost flat at first and then rolls up.
+        const bend = isTrunk ? curl : 1, facing = Math.cos(glyph.turn * bend);
+        if (facing < 0.06) continue;
+        let light = glyph.light;
+        if (!isTrunk) {
+          light *= clamp((grown(branch) - glyph.t) * 9, 0, 1);
+          if (light <= 0) continue;
+        }
+        const aside = (Math.sin(glyph.turn * bend) * radius) / bend;
+        const front = radius + ((facing - 1) * radius) / bend;
+        const loosen = isTrunk && !isD ? loose : 0;
+        const [x, y, size] = project(glyph.x + glyph.acrossX * aside + glyph.looseX * loosen, glyph.y + glyph.acrossY * aside + glyph.looseY * loosen, front + glyph.looseZ * loosen, look);
+        if (isD) { glyph.spot = [x, y, size]; glyphsSeen++; continue; }
+        const pixels = signSize * camera.zoom * size;
+        if (x < -pixels || y < -pixels || x > width + pixels || y > height + pixels) continue;
+        // Depth shading: dim at the turned-away sides and far along the sheet.
+        light *= (0.16 + 0.84 * facing ** 1.5) * clamp(size ** 1.4 * 1.3, 0.05, 1);
+        if (isTrunk) light *= shown * smooth((reach - Math.hypot(aside, glyph.y - foot.y) * camera.zoom) / soft);
+        if (pixels > 5) light *= clearOfText(x, y);
+        if (light < 0.03) continue;
+        glyphsSeen++;
+        const rounded = pixels < 20 ? Math.round(pixels * 2) / 2 : Math.round(pixels / 3) * 3;
+        if (!bySize.has(rounded)) bySize.set(rounded, []);
+        bySize.get(rounded).push([glyph.sign, x, y, light, clock > glyph.burnsAt - 0.22 ? 3 : glyph.tone, facing, glyph.lean]);
+      }
       context.textAlign = "center";
       context.textBaseline = "middle";
-      context.font = signFont(cell * 1.3);
-      for (const glyph of glyphs) {
-        const [x, y] = sway(glyph);
-        const screenX = middleX + (x - width / 2) * scaleX, screenY = middleY + (y - height * EYE) * scaleY;
-        if (screenX < -edge || screenY < -edge || screenX > width + edge || screenY > height + edge) continue;
-        const light = glyph.light * clearOfText(screenX, screenY) * clamp(time * 1.6 - (glyph.isD ? 0 : 0.5), 0, 1);
-        if (light < 0.02) continue;
-        context.globalAlpha = light;
-        context.fillStyle = `rgb(${glyph.color})`;
-        context.fillText(glyph.sign, x, y);
+      const sizes = [...bySize.keys()].sort((a, b) => a - b); // far to near
+      for (const pixels of sizes) {
+        context.font = signFont(pixels);
+        for (const [sign, x, y, light, tone, facing, lean] of bySize.get(pixels)) {
+          context.globalAlpha = light;
+          context.fillStyle = tones[tone];
+          if (pixels < 7) {
+            context.fillText(sign, x, y);
+            continue;
+          }
+          context.save();
+          context.translate(x, y);
+          context.rotate(lean * curl);
+          context.scale(Math.max(0.2, facing), 1);
+          context.fillText(sign, 0, 0);
+          context.restore();
+        }
       }
-      // Characters that ride on sparks, and those among the sparks of the year.
-      const full = 10 * Math.max(0.8, unit);
-      let sized = 0;
+      if (!theD) return;
+      const [x, y, size] = theD.spot, pixels = signSize * camera.zoom * size;
+      context.globalAlpha = smooth(time * 1.6);
+      context.fillStyle = tones[1];
+      context.font = `800 ${pixels}px Inter, system-ui, sans-serif`;
+      context.textBaseline = "alphabetic";
+      context.fillText("D", x, y + pixels * 0.364); // half the height of a capital
+    }
+
+    // Characters that ride on sparks, and those among the sparks of the year.
+    function drawRiders() {
+      const full = 9 * Math.max(0.8, unit);
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.font = signFont(full);
       for (const p of sparks) {
         if (!p.sign) continue;
-        const size = Math.round(p.signSize + (full - p.signSize) * Math.min(1, p.age * 1.2));
-        if (size !== sized) context.font = signFont(sized = size);
         const [x, y] = sway(p), left = 1 - p.age / p.life;
         context.globalAlpha = Math.min(1, left * 1.8);
         context.fillStyle = `rgb(${left > 0.5 ? p.color : p.late})`;
         context.fillText(p.sign, x, y);
       }
-      context.font = signFont(full * 0.85);
       for (const letter of letters) {
         if (!letter.sign || letter.wait > 0) continue;
         context.globalAlpha = Math.min(1, letter.age * 2.5) * Math.min(1, letter.life * 1.4);
         context.fillStyle = `rgb(${letter.color})`;
         context.fillText(letter.sign, letter.x, letter.y);
-      }
-    }
-
-    // Very close up, trails are drawn as fresh lines, because enlarged ink would look soft.
-    function drawCloseTrails(strength) {
-      context.lineCap = "round";
-      for (const p of sparks) {
-        const [x, y] = sway(p), left = 1 - p.age / p.life, back = Math.min(p.age, 0.09);
-        context.globalAlpha = clamp(left * 1.7, 0, 1) * strength;
-        context.strokeStyle = `rgb(${left > 0.5 ? p.color : p.late})`;
-        context.lineWidth = (p.size * Math.max(0.75, unit)) / Math.sqrt(camera.zoom);
-        context.beginPath();
-        context.moveTo(x - p.vx * back, y - p.vy * back);
-        context.lineTo(x, y);
-        context.stroke();
       }
     }
 
@@ -1097,24 +1220,25 @@
       context.fillStyle = "#000";
       context.fillRect(0, 0, width, height);
       showCounts();
+      if (glyphs.length) {
+        const look = viewpoint();
+        drawStemGlow(look);
+        drawGlyphs(look);
+      }
+      if (camera.zoom > 2) return; // nothing burns yet
       context.save();
       // Zoom, sway and roll around the middle of the scene, then drift.
       context.translate(width / 2 + camera.panX, height * EYE + camera.panY);
       context.rotate(camera.roll);
       context.scale(camera.zoom * Math.cos(camera.yaw), camera.zoom * Math.cos(camera.pitch));
       context.translate(-width / 2, -height * EYE);
-      const inkShare = clamp((2 - camera.zoom) / 0.6, 0, 1);
-      if (inkShare > 0) {
-        context.globalCompositeOperation = "screen";
-        glow.drawImage(ink.canvas, ...inkArea());
-        context.globalAlpha = inkShare;
-        context.drawImage(ink.canvas, ...inkArea());
-        context.globalAlpha = 0.55 * inkShare;
-        context.drawImage(glow.canvas, ...inkArea());
-      }
       context.globalCompositeOperation = "lighter";
-      if (inkShare < 1) drawCloseTrails(1 - inkShare);
-      drawSigns();
+      context.globalAlpha = 1;
+      glow.drawImage(ink.canvas, ...inkArea());
+      context.drawImage(ink.canvas, ...inkArea());
+      context.globalAlpha = 0.55;
+      context.drawImage(glow.canvas, ...inkArea());
+      drawRiders();
       context.restore();
     }
 
@@ -1123,11 +1247,11 @@
     function showCounts() {
       const whole = (number) => number.toLocaleString("en-US");
       const values = {
-        state: clock < 0 ? "ready" : clock < YEAR_AT ? "fireworks" : clock < YEAR_FORMED ? "forming" : clock < TITLE_AT ? INTRO_YEAR : "welcome",
+        state: clock < 0 ? "ready" : clock < 1.5 ? "letters" : clock < RELEASE ? "growing" : clock < YEAR_AT ? "fireworks" : clock < YEAR_FORMED ? "forming" : clock < TITLE_AT ? INTRO_YEAR : "welcome",
         rockets: `${rocketsSent}/${ROCKETS.length}`,
         bursts: whole(burstsSeen),
         particles: whole(sparks.length),
-        letters: whole(glyphs.length + sparks.filter((p) => p.sign).length + letters.filter((letter) => letter.sign && letter.wait <= 0).length), // characters in the scene
+        letters: whole((glyphs.length ? glyphsSeen : 0) + sparks.filter((p) => p.sign).length + letters.filter((letter) => letter.sign && letter.wait <= 0).length), // characters in the scene
         zoom: `${camera.zoom.toFixed(2)}x`,
         clock: `${time.toFixed(2).padStart(5, "0")}s`,
       };
@@ -1167,9 +1291,8 @@
 
     addEventListener("resize", resize);
     document.addEventListener("visibilitychange", run);
-    document.fonts.load("800 100px Inter", INTRO_YEAR).catch(() => {});
-    // The start text changes width when its font arrives, and the D is built around it.
-    document.fonts.load(signFont(12)).then(() => { if (clock < 0) buildGlyphs(); }, () => {});
+    document.fonts.load("800 100px Inter", INTRO_YEAR + "D").catch(() => {});
+    document.fonts.load(signFont(12)).catch(() => {});
     resize();
     run();
 
