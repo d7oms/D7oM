@@ -28,11 +28,12 @@ const SITE_DATA = {
   },
 
   /* ---------- Socials: clicking one copies "username" ----------
-     icon: discord | minecraft | chess | steam | playstation          */
+     icon: discord | minecraft | chess | steam | tiktok | playstation */
   socials: [
     { label: "Discord", icon: "discord", username: "D", url: "https://discord.com/users/870436423927472169" },
     { label: "Chess.com", icon: "chess", username: "5tq", url: "https://www.chess.com/member/5tq" },
     { label: "Steam", icon: "steam", username: "D7oM", url: "https://steamcommunity.com/id/wb0_/" },
+    { label: "TikTok", icon: "tiktok", username: "شريفً 🏅", url: "https://www.tiktok.com/@MS4wLjABAAAADPv2xYbS-q7ZDgYONiv2SoNC07OIfN6ASVhbHp01U-q3uxD-jE4hA57nI1kqWMyc" },
   ],
 
   /* ---------- Links & projects ----------
