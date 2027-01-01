@@ -56,6 +56,13 @@ const SITE_DATA = {
       url: "",
       copy: "",
     },
+    {
+      title: "Send me a message",
+      description: "Leave me a message here.",
+      icon: "link",
+      url: "https://karton.tamr-ramadan.workers.dev/h/4yun9dt",
+      copy: "",
+    },
   ],
 
   /* ---------- Notes / journal ----------
