@@ -140,7 +140,7 @@ body.locked { overflow: hidden; }
 /* ---------- Links & projects ----------
    Overrides the Tailwind column classes on #projects in index.html. */
 #projects { grid-template-columns: 1fr; }
-@media (min-width: 640px) { #projects { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 640px) { #projects { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 /* ---------- Notes ---------- */
 .note-row { transition: background-color 0.2s; }

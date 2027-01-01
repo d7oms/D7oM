@@ -36,7 +36,7 @@ const SITE_DATA = {
   ],
 
   /* ---------- Links & projects ----------
-     icon: server | cube | path | globe | code | link
+     icon: server | cube | path | globe | code | link | mail
      url:  full address, opens in a new tab ("https://...")
      copy: text to copy instead, e.g. a Minecraft IP ("play.example.com")
      Leave both empty and the card shows a "soon" label.
@@ -59,7 +59,7 @@ const SITE_DATA = {
     {
       title: "كرتون تمر",
       description: "اترك لي رسالة هنا.",
-      icon: "link",
+      icon: "mail",
       url: "https://karton.tamr-ramadan.workers.dev/h/4yun9dt",
       copy: "",
     },
