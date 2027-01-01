@@ -83,7 +83,7 @@ const SITE_DATA = {
     volume: 0.5, // starting volume, from 0 to 1
     tracks: [
       { title: "Where'd All The Time Go", artist: "-Dr. Dog", file: "Where'd All The Time Go - Dr. Dog.mp3", cover: "cover.jpg" },
-      { title: "Track 2", artist: "D7oM", file: "track-2.mp3", cover: "" },
+      { title: "ضناني الشوق", artist: "- محمد عبده", file: "ضناني الشوق.mp3", cover: "cover2.jpg" },
     ],
   },
 };
