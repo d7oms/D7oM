@@ -213,6 +213,7 @@ const SITE_DATA = {
       { title: "Prison Break", done: true, type: "series" },
       { title: "Breaking Bad", done: true, type: "series" },
       { title: "Chernobyl", done: true, type: "series" },
+      { title: "Banshee", done: true, type: "series" },
 
       // Movies
       { title: "Harry Potter and the Sorcerer's Stone", done: true, type: "movie" },
@@ -233,6 +234,8 @@ const SITE_DATA = {
       { title: "Good Will Hunting", done: true, type: "movie" },
       { title: "The Green Mile", done: true, type: "movie" },
       { title: "12 Angry Men", done: true, type: "movie" },
+      { title: "Fast X", done: true, type: "movie" },
+      { title: "The Fast and the Furious: Tokyo Drift", done: true, type: "movie" },
     ],
   },
 
