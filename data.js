@@ -11,7 +11,7 @@ const SITE_DATA = {
   /* ---------- Profile ---------- */
   profile: {
     name: "D7oM",
-    avatar: "./assets/avatar-sunset.jpg",
+    avatar: "./assets/avatar-shades.gif",
     status: "Jeddah, SA",
     // The typewriter cycles through these lines.
     bio: [
