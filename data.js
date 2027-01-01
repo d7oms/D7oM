@@ -84,7 +84,9 @@ const SITE_DATA = {
 
   /* ---------- Lists ----------
      Each item is one line:  { title: "Name", done: false },
-     Change false to true once it's finished. The counters update themselves. */
+     Change false to true once it's finished. The counters update themselves.
+     Under movies, also give each item a type: "movie" or "series".
+     Add  favorite: true  to any item to show a small star next to it.        */
   lists: {
     anime: [
       { title: "Watari-kun's ***** is about to collapse", done: true },
@@ -191,7 +193,33 @@ const SITE_DATA = {
       { title: "Kaiju Girl Caramelise", done: true },
     ],
     games: [],
-    movies: [],
+    movies: [
+      // Series
+      { title: "The Blacklist", done: true, type: "series", favorite: true },
+      { title: "Prison Break", done: true, type: "series" },
+      { title: "Breaking Bad", done: true, type: "series" },
+      { title: "Chernobyl", done: true, type: "series" },
+
+      // Movies
+      { title: "Harry Potter and the Sorcerer's Stone", done: true, type: "movie" },
+      { title: "Harry Potter and the Chamber of Secrets", done: true, type: "movie" },
+      { title: "Harry Potter and the Prisoner of Azkaban", done: true, type: "movie" },
+      { title: "Harry Potter and the Goblet of Fire", done: true, type: "movie" },
+      { title: "Harry Potter and the Order of the Phoenix", done: true, type: "movie" },
+      { title: "Harry Potter and the Half-Blood Prince", done: true, type: "movie" },
+      { title: "Harry Potter and the Deathly Hallows – Part 1", done: true, type: "movie" },
+      { title: "Harry Potter and the Deathly Hallows – Part 2", done: true, type: "movie" },
+      { title: "10 Things I Hate About You", done: true, type: "movie" },
+      { title: "Hacksaw Ridge", done: true, type: "movie" },
+      { title: "Obsession", done: true, type: "movie" },
+      { title: "Voicemails for Isabelle", done: true, type: "movie" },
+      { title: "Me Before You", done: true, type: "movie" },
+      { title: "Anyone But You", done: true, type: "movie" },
+      { title: "(500) Days of Summer", done: true, type: "movie", favorite: true },
+      { title: "Good Will Hunting", done: true, type: "movie" },
+      { title: "The Green Mile", done: true, type: "movie" },
+      { title: "12 Angry Men", done: true, type: "movie" },
+    ],
   },
 
   /* ---------- Music ----------

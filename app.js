@@ -13,6 +13,7 @@
     playstation: "M8.984 2.596v17.547l3.915 1.261V6.688c0-.69.304-1.151.794-.991.636.18.76.814.76 1.505v5.875c2.441 1.193 4.362-.002 4.362-3.152 0-3.237-1.126-4.675-4.438-5.827-1.307-.448-3.728-1.186-5.39-1.502zm4.656 16.241l6.296-2.275c.715-.258.826-.625.246-.818-.586-.192-1.637-.139-2.357.123l-4.205 1.5V14.98l.24-.085s1.201-.42 2.913-.615c1.696-.18 3.785.03 5.437.661 1.848.601 2.04 1.472 1.576 2.072-.465.6-1.622 1.036-1.622 1.036l-8.544 3.107V18.86zM1.807 18.6c-1.9-.545-2.214-1.668-1.352-2.32.801-.586 2.16-1.052 2.16-1.052l5.615-2.013v2.313L4.205 17c-.705.271-.825.632-.239.826.586.195 1.637.15 2.343-.12L8.247 17v2.074c-.12.03-.256.044-.39.073-1.939.331-3.996.196-6.038-.479z",
     chess: "M12 0a3.85 3.85 0 0 0-3.875 3.846A3.84 3.84 0 0 0 9.73 6.969l-2.79 1.85c0 .622.144 1.114.434 1.649H9.83c-.014.245-.014.549-.014.925 0 .025.003.048.006.071-.064 1.353-.507 3.472-3.62 5.842-.816.625-1.423 1.495-1.806 2.533a.33.33 0 0 0-.045.084 8.124 8.124 0 0 0-.39 2.516c0 .1.216 1.561 8.038 1.561s8.038-1.46 8.038-1.561c0-2.227-.824-4.048-2.24-5.133-4.034-3.08-3.586-5.74-3.644-6.838h2.458c.29-.535.434-1.027.434-1.649l-2.79-1.836a3.86 3.86 0 0 0 1.604-3.123A3.873 3.873 0 0 0 13.445.275c-.004-.002-.01.004-.015.004A3.76 3.76 0 0 0 12 0Z",
     minecraft: "M2 2h20v20H2zM4.5 7v5h5V7zM14.5 7v5h5V7zM9.5 12v2.5H7v5h2.5V17h5v2.5H17v-5h-2.5V12z",
+    star: "M12 2.5l2.9 6.1 6.6.9-4.8 4.6 1.2 6.6-5.9-3.2-5.9 3.2 1.2-6.6-4.8-4.6 6.6-.9z",
     play: "M8 5v14l11-7z",
     pause: "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z",
     prev: "M6 6h2v12H6zM18 6v12l-8.5-6z",
@@ -248,13 +249,23 @@
     const categories = [
       { name: "Anime", icon: "tv", verb: "watched", items: lists.anime || [] },
       { name: "Games", icon: "gamepad", verb: "finished", items: lists.games || [] },
-      { name: "Movies", icon: "film", verb: "watched", items: lists.movies || [] },
+      { name: "Movies / Series", icon: "film", verb: "watched", items: lists.movies || [], groups: [
+        { name: "Series", one: "series", many: "series", has: (item) => item.type === "series" },
+        { name: "Movies", one: "movie", many: "movies", has: (item) => item.type !== "series" },
+      ] },
     ];
     const doneIn = ({ items }) => items.filter((item) => item.done).length;
+    for (const category of categories) {
+      for (const group of category.groups || []) {
+        group.verb = category.verb;
+        group.items = category.items.filter(group.has);
+      }
+    }
     const count = (category) => `${doneIn(category)} / ${category.items.length} ${category.verb}`;
     // Ignores case, accents and punctuation, so "fiance" finds "Fianc\u00e9".
     const simplify = (text) => text.normalize("NFD").toLowerCase().replace(/['\u2019\u0300-\u036f]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
     let current = categories[0];
+    let filter = null; // the one group being shown, or null for all of them
 
     $("lists").append(...categories.map((category) => {
       const { name, icon: iconName, items, verb } = category;
@@ -264,6 +275,10 @@
         el("span", "flex items-center justify-between text-neutral-300", icon(iconName, "icon size-6"), icon("list", "icon text-neutral-500")),
         el("span", "mt-6 font-medium text-white", name),
         el("span", "mt-1 text-sm leading-relaxed text-neutral-400 tabular-nums", summary));
+      if (category.groups && items.length) {
+        const split = [...category.groups].reverse().map((group) => `${doneIn(group)} ${doneIn(group) === 1 ? group.one : group.many}`);
+        card.append(el("span", "mt-1 font-mono text-xs text-neutral-400", split.join(" \u00b7 ")));
+      }
       card.type = "button";
       card.setAttribute("aria-haspopup", "dialog");
       followPointer(card);
@@ -277,26 +292,55 @@
 
     function showItems() {
       const query = simplify(search.value);
-      const rows = current.items
+      const rowsOf = ({ items }) => items
         .map((item, index) => ({ ...item, number: index + 1 }))
         .filter((item) => simplify(item.title).includes(query))
-        .map(({ title: name, done, number }) => {
+        .map(({ title: name, done, favorite, number }) => {
           const label = el("span", "min-w-0 flex-1", name);
           label.dir = "auto";
+          if (favorite) label.append(icon("star", "star"), el("span", "sr-only", " (favorite)"));
           const mark = el("span", done ? "check done" : "check", ...(done ? [icon("check")] : []));
           return el("li", "flex items-start gap-3 py-2 text-sm leading-relaxed " + (done ? "text-neutral-200" : "text-neutral-400"),
             el("span", "w-7 shrink-0 font-mono text-xs leading-[1.9] text-neutral-500 tabular-nums", String(number)),
             label, mark, el("span", "sr-only", done ? "Done" : "Not done yet"));
         });
-      $("checklist-items").replaceChildren(...rows);
-      $("checklist-empty").hidden = rows.length > 0;
+      const sections = (filter ? [filter] : current.groups || [current]).map((group) => {
+        const rows = rowsOf(group);
+        if (!rows.length) return null;
+        const list = el("ul", "", ...rows);
+        if (!current.groups) return list;
+        const done = doneIn(group);
+        const total = group.items.length;
+        return el("section", "", el("h3", "list-heading", `${group.name} `,
+          el("span", "", `(${done === total ? total : `${done} / ${total}`})`)), list);
+      }).filter(Boolean);
+      $("checklist-items").replaceChildren(...sections);
+      $("checklist-empty").hidden = sections.length > 0;
       $("checklist-empty").textContent = current.items.length ? "No matches." : "Nothing here yet.";
-      $("checklist-count").textContent = count(current);
+      $("checklist-count").textContent = count(filter || current);
       panel.scrollTop = 0;
+    }
+
+    function showFilters() {
+      const groups = current.items.length && current.groups;
+      $("checklist-filters").hidden = !groups;
+      $("checklist-filters").replaceChildren(...(groups ? [null, ...groups] : []).map((group) => {
+        const pill = el("button", "pill", group ? group.name : "All");
+        pill.type = "button";
+        pill.setAttribute("aria-pressed", group === filter);
+        pill.addEventListener("click", () => {
+          filter = group;
+          [...$("checklist-filters").children].forEach((other) => other.setAttribute("aria-pressed", other === pill));
+          showItems();
+        });
+        return pill;
+      }));
     }
 
     function select(category) {
       current = category;
+      filter = null;
+      showFilters();
       search.value = "";
       search.disabled = !category.items.length;
       tabs.forEach((tab, index) => {

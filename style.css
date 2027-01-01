@@ -232,6 +232,16 @@ html { scroll-padding-bottom: 11rem; }
 #checklist-search:disabled { opacity: 0.5; }
 @media (min-width: 640px) { #checklist-search { font-size: 0.875rem; } }
 
+#checklist-filters[hidden] { display: none; }
+.pill { padding: 0.25rem 0.8rem; border: 1px solid var(--line); border-radius: 999px; color: #a3a3a3; font-size: 0.75rem; font-weight: 500; cursor: pointer; transition: color 0.2s, border-color 0.2s, background-color 0.2s; }
+.pill:hover { color: #fff; border-color: var(--line-strong); }
+.pill[aria-pressed="true"] { background: #fff; border-color: #fff; color: var(--ink); }
+/* Group names stay in view while their items scroll. */
+.list-heading { position: sticky; top: 0; z-index: 1; padding: 0.6rem 0; background: #111; border-bottom: 1px solid var(--line); color: #fff; font-size: 0.875rem; font-weight: 600; }
+.list-heading span { color: #a3a3a3; font-weight: 400; }
+#checklist-items section + section { margin-top: 1.75rem; }
+.star { display: inline-block; width: 0.8rem; height: 0.8rem; margin-inline-start: 0.45rem; vertical-align: -0.08em; color: #b5b5b5; }
+
 .check { display: grid; place-items: center; flex-shrink: 0; width: 1.125rem; height: 1.125rem; margin-top: 0.15rem; border: 1px solid var(--line-strong); border-radius: 50%; }
 .check.done { background: #fff; border-color: #fff; color: var(--ink); }
 .check .icon { width: 0.75rem; height: 0.75rem; }
