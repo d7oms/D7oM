@@ -29,6 +29,9 @@
     open: "M7 17 17 7M9 7h8v8",
     copy: "M9 9h11v11H9zM5 15H4V4h11v1",
     check: "M5 12.5l4.5 4.5L19 7.5",
+    tv: "M3 7h18v13H3zM8 2.5 12 7l4-4.5",
+    gamepad: "M7.5 7h9a5.5 5.5 0 0 1 0 11c-2 0-2.5-2-4.5-2s-2.5 2-4.5 2a5.5 5.5 0 0 1 0-11zM8 10.5v4M6 12.5h4M15 11.5h.01M17.5 13.5h.01",
+    film: "M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M4 15h4M16 9h4M16 15h4M8 12h8",
     list: "M4 6.5l1.5 1.5L8 5M4 16.5l1.5 1.5L8 15M12 7h8M12 17h8",
     close: "M6 6l12 12M18 6 6 18",
     music: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
@@ -197,26 +200,80 @@
     }));
   }
 
-  /* ---------- Checklist ----------
-     A wide card at the end of Links & Projects that opens the full list. */
-  function renderChecklist({ title, categories }) {
+  /* ---------- Notes ---------- */
+  function formatDate(iso) {
+    const date = new Date(`${iso}T00:00:00`);
+    return isNaN(date) ? iso : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  function renderNotes(notes) {
+    const reader = $("reader");
+    const newestFirst = [...notes].sort((a, b) => b.date.localeCompare(a.date));
+
+    $("notes").append(...newestFirst.map((note) => {
+      const title = el("span", "min-w-0 flex-1 truncate font-medium text-neutral-100", note.title);
+      const date = el("span", "shrink-0 font-mono text-xs text-neutral-400", formatDate(note.date));
+      date.dir = "ltr";
+      const row = el("button", "note-row flex w-full cursor-pointer items-center gap-5 px-5 py-4 text-start", title, date);
+      row.dir = isArabic(note.title) ? "rtl" : "ltr";
+      row.type = "button";
+      row.addEventListener("click", () => {
+        $("reader-title").textContent = note.title;
+        $("reader-date").textContent = formatDate(note.date);
+        $("reader-date").dateTime = note.date;
+        $("reader-body").replaceChildren(...[].concat(note.body).map((text) => {
+          const paragraph = el("p", "whitespace-pre-line", text);
+          paragraph.dir = "auto";
+          return paragraph;
+        }));
+        document.body.classList.add("locked");
+        reader.showModal();
+        reader.scrollTop = 0;
+      });
+      return el("li", "", row);
+    }));
+
+    $("reader-close").append(icon("close"));
+    $("reader-close").addEventListener("click", () => reader.close());
+    reader.addEventListener("click", (event) => { if (event.target === reader) reader.close(); });
+    reader.addEventListener("close", () => document.body.classList.remove("locked"));
+  }
+
+  /* ---------- Lists ----------
+     One card per list; each opens the same window on its own tab. */
+  function renderLists(lists) {
     const dialog = $("checklist");
     const panel = $("checklist-panel");
     const search = $("checklist-search");
-    const count = ({ items, verb }) => `${items.filter((item) => item.done).length} / ${items.length} ${verb}`;
+    const categories = [
+      { name: "Anime", icon: "tv", verb: "watched", items: lists.anime || [] },
+      { name: "Games", icon: "gamepad", verb: "finished", items: lists.games || [] },
+      { name: "Movies", icon: "film", verb: "watched", items: lists.movies || [] },
+    ];
+    const doneIn = ({ items }) => items.filter((item) => item.done).length;
+    const count = (category) => `${doneIn(category)} / ${category.items.length} ${category.verb}`;
     // Ignores case, accents and punctuation, so "fiance" finds "Fianc\u00e9".
     const simplify = (text) => text.normalize("NFD").toLowerCase().replace(/['\u2019\u0300-\u036f]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
     let current = categories[0];
 
-    const counts = el("span", "mt-1 flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs text-neutral-400 tabular-nums",
-      ...categories.filter(({ items }) => items.length).map((category) => el("span", "", `${category.name} ${count(category)}`)));
-    const card = el("button", "card glow flex w-full cursor-pointer items-center gap-4 rounded-2xl p-5 text-start",
-      el("span", "text-neutral-300", icon("list", "icon size-6")),
-      el("span", "min-w-0 flex-1", el("span", "block font-medium text-white", `${title} Checklist`), counts));
-    card.type = "button";
-    card.setAttribute("aria-haspopup", "dialog");
-    followPointer(card);
-    $("projects").append(el("li", "wide", card));
+    $("lists").append(...categories.map((category) => {
+      const { name, icon: iconName, items, verb } = category;
+      const done = doneIn(category);
+      const summary = !items.length ? "0 / 0" : done === items.length ? `${done} ${verb}` : count(category);
+      const card = el("button", "card glow flex h-full w-full cursor-pointer flex-col rounded-2xl p-5 text-start",
+        el("span", "flex items-center justify-between text-neutral-300", icon(iconName, "icon size-6"), icon("list", "icon text-neutral-500")),
+        el("span", "mt-6 font-medium text-white", name),
+        el("span", "mt-1 text-sm leading-relaxed text-neutral-400 tabular-nums", summary));
+      card.type = "button";
+      card.setAttribute("aria-haspopup", "dialog");
+      followPointer(card);
+      card.addEventListener("click", () => {
+        document.body.classList.add("locked");
+        dialog.showModal();
+        select(category);
+      });
+      return el("li", "", card);
+    }));
 
     function showItems() {
       const query = simplify(search.value);
@@ -269,56 +326,11 @@
       tabs[next].focus();
     });
 
-    $("checklist-title").textContent = title;
     $("checklist-close").append(icon("close"));
     $("checklist-close").addEventListener("click", () => dialog.close());
     search.addEventListener("input", showItems);
-    card.addEventListener("click", () => {
-      document.body.classList.add("locked");
-      dialog.showModal();
-      select(categories[0]);
-    });
     dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
     dialog.addEventListener("close", () => document.body.classList.remove("locked"));
-  }
-
-  /* ---------- Notes ---------- */
-  function formatDate(iso) {
-    const date = new Date(`${iso}T00:00:00`);
-    return isNaN(date) ? iso : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  }
-
-  function renderNotes(notes) {
-    const reader = $("reader");
-    const newestFirst = [...notes].sort((a, b) => b.date.localeCompare(a.date));
-
-    $("notes").append(...newestFirst.map((note) => {
-      const title = el("span", "min-w-0 flex-1 truncate font-medium text-neutral-100", note.title);
-      const date = el("span", "shrink-0 font-mono text-xs text-neutral-400", formatDate(note.date));
-      date.dir = "ltr";
-      const row = el("button", "note-row flex w-full cursor-pointer items-center gap-5 px-5 py-4 text-start", title, date);
-      row.dir = isArabic(note.title) ? "rtl" : "ltr";
-      row.type = "button";
-      row.addEventListener("click", () => {
-        $("reader-title").textContent = note.title;
-        $("reader-date").textContent = formatDate(note.date);
-        $("reader-date").dateTime = note.date;
-        $("reader-body").replaceChildren(...[].concat(note.body).map((text) => {
-          const paragraph = el("p", "whitespace-pre-line", text);
-          paragraph.dir = "auto";
-          return paragraph;
-        }));
-        document.body.classList.add("locked");
-        reader.showModal();
-        reader.scrollTop = 0;
-      });
-      return el("li", "", row);
-    }));
-
-    $("reader-close").append(icon("close"));
-    $("reader-close").addEventListener("click", () => reader.close());
-    reader.addEventListener("click", (event) => { if (event.target === reader) reader.close(); });
-    reader.addEventListener("close", () => document.body.classList.remove("locked"));
   }
 
   /* ---------- Music player ---------- */
@@ -1713,12 +1725,12 @@
   }
 
   /* ---------- Start ---------- */
-  const { profile, overlay, socials, projects, checklist, notes, music } = SITE_DATA;
+  const { profile, overlay, socials, projects, notes, lists, music } = SITE_DATA;
   renderProfile(profile);
   renderSocials(socials);
   renderProjects(projects);
-  if (checklist) renderChecklist(checklist);
   renderNotes(notes);
+  renderLists(lists || {});
   const player = createPlayer(music);
   trackPlayerEdge();
   setupOverlay(overlay, player.play, () => {

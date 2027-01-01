@@ -141,7 +141,6 @@ body.locked { overflow: hidden; }
    Overrides the Tailwind column classes on #projects in index.html. */
 #projects { grid-template-columns: 1fr; }
 @media (min-width: 640px) { #projects { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-#projects .wide { grid-column: 1 / -1; }
 
 /* ---------- Notes ---------- */
 .note-row { transition: background-color 0.2s; }
@@ -201,7 +200,11 @@ html { scroll-padding-bottom: 11rem; }
 #reader[open], #reader[open]::backdrop { animation: appear 0.25s ease; }
 @keyframes appear { from { opacity: 0; } }
 
-/* ---------- Checklist ----------
+/* ---------- Lists ----------
+   Same columns as Links & Projects. */
+@media (min-width: 640px) { #lists { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* ---------- Lists window ----------
    Fixed height, so only the list scrolls and switching tabs never resizes it. */
 #checklist {
   width: min(38rem, calc(100vw - 2rem)); height: min(80dvh, 42rem); max-height: none;
