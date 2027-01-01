@@ -1083,6 +1083,7 @@
      Only the canvas moves with the camera: all page text is HTML on top of it, and
      the numbers are read from the running show. */
   const INTRO_YEAR = "2027";
+  const INTRO_RIDGE = true; // the faint mountains behind the fireworks; false turns them off
 
   function createIntro({ onTitle, onDone }) {
     // The show, in seconds from the click.
@@ -1115,7 +1116,7 @@
 
     const random = (low, high) => low + Math.random() * (high - low);
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
-    const amount = (count) => Math.round(count * detail);
+    const amount = (count) => Math.round(count * detail * (width < 700 ? 0.75 : 1)); // small screens need fewer
 
     // The part of the scene that ink covers: the screen and the margin around it.
     const inkArea = () => [-width * MARGIN, -height * MARGIN, width * (1 + MARGIN * 2), height * (1 + MARGIN * 2)];
@@ -1144,6 +1145,7 @@
       ink.drawImage(trails, ...inkArea());
       ink.lineCap = "round";
       flower?.resize(width, height, ratio);
+      if (moved) ridges = [];
       if (moved && letters.length) {
         const spots = sampleYear();
         letters.forEach((letter, i) => Object.assign(letter, spots[i % spots.length]));
@@ -1153,14 +1155,14 @@
     /* ----- The camera ----- */
     const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
     const camera = { depth: 0, speed: 0, zoom: 1, yaw: 0, pitch: 0, roll: 0, panX: 0, panY: 0, side: 0, rise: 0 }; // side, rise: how far beside and above the middle of the scene it looks
-    const CLOSEST = 1.3; // during the fireworks, which launch() fits into it
+    const CLOSEST = 1.22, USUAL = 1.18; // during the fireworks, which launch() fits into it
     const panLimit = () => ({ x: width * 0.025, y: height * 0.012 });
 
     function wantedZoom() {
       if (clock < 1.5) return 2.3; // close to the sprout
       if (clock < 2.6) return 1.75;
       if (clock < RELEASE - 1.6) return 1.45;
-      if (clock < YEAR_FORMED - 0.3) return 1.23 + 0.05 * Math.sin((clock - RELEASE) * 1.3);
+      if (clock < YEAR_FORMED - 0.3) return USUAL + 0.03 * Math.sin((clock - RELEASE) * 1.3);
       if (clock < TITLE_AT) return 1.02 + 0.02 * Math.sin((clock - YEAR_AT) * 1.1);
       return 1.05;
     }
@@ -1199,7 +1201,7 @@
     /* ----- Fireworks ----- */
     function spark(x, y, vx, vy, options) {
       const made = {
-        x, y, z: 0, vx, vy, vz: 0, age: 0,
+        x, y, z: 0, vx, vy, vz: 0, age: 0, batch: Math.floor(random(0, 3)),
         life: 1, drag: 1.8, gravity: 110, size: 1.3, color: GOLD, late: AMBER, twinkle: 0.5,
         ...options,
       };
@@ -1222,7 +1224,7 @@
     // Turns "how much of the screen" into a place and a size, so that a burst is as
     // big as possible and still inside the screen wherever the camera is in its orbit.
     function fit(x, y, share) {
-      const limit = panLimit(), edge = 6, seen = 1.23; // seen: the usual zoom
+      const limit = panLimit(), edge = 4, seen = USUAL;
       const radius = (Math.min(width, height) / 2) * share;
       const size = radius / seen / (330 * unit);
       const reach = 352 * size * unit; // the furthest spark and its crackle
@@ -1245,17 +1247,19 @@
       const rise = Math.max(height * 0.06, from.y - y);
       const gravity = rise * 1.25, drag = 0.5;
       // Find the starting speed that runs out right at the target height.
-      let low = 0, high = rise * 6;
+      let low = 0, high = rise * 6, flight = 1;
       for (let i = 0; i < 18; i++) {
         const middle = (low + high) / 2;
         let speed = middle, climbed = 0;
-        while (speed > 0) {
+        flight = 0;
+        while (speed > 25 * unit) { // where a rocket bursts, see step()
           speed -= (gravity + speed * drag) / 60;
           climbed += speed / 60;
+          flight += 1 / 60;
         }
         if (climbed < rise) low = middle; else high = middle;
       }
-      spark(from.x, from.y, (x - from.x) / 1.1, -high, {
+      spark(from.x, from.y, ((x - from.x) * drag) / (1 - Math.exp(-drag * flight)), -high, {
         rocket: (atX, atY) => kind(atX, atY, size, colors), life: 9, drag, gravity: gravity / unit, size: 2.4, color: IVORY, late: IVORY, twinkle: 0,
       });
     }
@@ -1263,21 +1267,28 @@
     // Some sparks of every burst carry a character.
     const riding = () => ({ sign: pick(SIGNS) });
 
-    // The big round shell: gold heart, colored rim, and satellites that pop at the edge.
+    // The big round shell: a dense ball of stars with long trails, a gold heart,
+    // and stars inside it that split into small bursts of their own.
     function shell(x, y, size, colors) {
-      const turn = random(0, Math.PI * 2);
-      sphere(amount(400 * Math.sqrt(size)), 560 * size, (vx, vy, angle, i) => {
+      const turn = random(0, Math.PI * 2), full = Math.sqrt(size);
+      sphere(amount(560 * full), 560 * size, (vx, vy, angle, i) => {
         const sector = Math.floor(((angle + turn) / (Math.PI * 2)) * colors.length * 2 + random(-1, 1) + colors.length * 2);
-        spark(x, y, vx, vy, { color: colors[sector % colors.length], late: GOLD, life: random(1.5, 2.6), size: random(1.1, 1.8), ...(i % 6 ? {} : riding()) });
+        spark(x, y, vx, vy, { color: colors[sector % colors.length], late: GOLD, life: random(2, 3.3), size: random(1.2, 2), star: i % 2, crackles: i % 45 === 0, ...(i % 7 ? {} : riding()) });
       });
-      sphere(amount(190 * Math.sqrt(size)), 300 * size, (vx, vy) =>
-        spark(x, y, vx * random(0.4, 1), vy * random(0.4, 1), { color: pick(GOLDS), life: random(1.2, 2.2) }));
-      const satellites = Math.round(11 * Math.sqrt(size));
-      for (let i = 0; i < satellites; i++) {
-        const angle = turn + ((i + random(-0.2, 0.2)) / satellites) * Math.PI * 2;
-        const speed = 620 * size * unit;
-        spark(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, { color: IVORY, size: 1.8, life: random(0.6, 1.05), twinkle: 0, pops: size });
+      sphere(amount(200 * full), 330 * size, (vx, vy) =>
+        spark(x, y, vx * random(0.4, 1), vy * random(0.4, 1), { color: pick(GOLDS), life: random(1.4, 2.5) }));
+      const splits = Math.round(13 * full);
+      for (let i = 0; i < splits; i++) {
+        const angle = turn + i * 2.4, speed = 470 * Math.sqrt((i + 0.6) / splits) * size * unit;
+        spark(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, { color: IVORY, size: 1.6, life: random(0.55, 1.15), twinkle: 0, pops: size });
       }
+    }
+
+    // One of the small bursts inside a shell: a ball of bright dots in one color.
+    function split(x, y, size) {
+      const color = pick([PINK, MAGENTA, VIOLET, CYAN, GOLD]);
+      sphere(amount(44), 215 * size, (vx, vy) =>
+        spark(x, y, vx, vy, { color, late: color, life: random(0.9, 1.7), size: 1.7, drag: 2.6, gravity: 70, twinkle: 0.35, star: 1 }));
     }
 
     function crackle(x, y, count = 26, speed = 170) {
@@ -1288,10 +1299,10 @@
 
     // Golden rain: slow, heavy sparks that arch over and hang on the way down.
     function willow(x, y, size) {
-      sphere(amount(330 * Math.sqrt(size)), 400 * size, (vx, vy, angle, i) =>
+      sphere(amount(470 * Math.sqrt(size)), 430 * size, (vx, vy, angle, i) =>
         spark(x, y, vx * random(0.55, 1), vy * random(0.55, 1) - 40 * unit, {
-          color: pick(GOLDS), late: pick([GOLD, AMBER]), life: random(2.8, 4.6), size: random(1, 1.7),
-          drag: 1.15, gravity: 105, twinkle: 0.45, sheds: 1.3, ...(i % 8 ? {} : riding()),
+          color: pick(GOLDS), late: pick([GOLD, AMBER]), life: random(2.5, 3.7), size: random(1.1, 1.9),
+          drag: 1.15, gravity: 105, twinkle: 0.45, sheds: 1, star: i % 2, ...(i % 9 ? {} : riding()),
         }));
     }
 
@@ -1302,11 +1313,14 @@
     // how big (share of the shorter side of the screen) and its colors.
     const ROCKETS = [
       [RELEASE + 0.05, [0.5, 0.36], [0.5, 0.38], shell, 0.64, [GOLD, PINK, CYAN, VIOLET]],
-      [RELEASE + 0.4, [0.2, 0.36], [0.3, 0.2], shell, 0.58, [MAGENTA, GOLD]],
-      [RELEASE + 0.65, [0.8, 0.34], [0.68, 0.6], shell, 0.6, [CYAN, VIOLET]],
-      [RELEASE + 1.6, [0.5, 0.44], [0.5, 0.36], willow, 0.84],
-      [RELEASE + 2.1, [0.17, 0.4], [0.32, 0.6], willow, 0.6],
-      [RELEASE + 2.3, [0.83, 0.38], [0.68, 0.2], willow, 0.6],
+      [RELEASE + 0.3, [0.18, 0.4], [0.3, 0.22], shell, 0.78, [MAGENTA, GOLD]],
+      [RELEASE + 0.55, [0.82, 0.38], [0.68, 0.58], shell, 0.8, [CYAN, VIOLET]],
+      [RELEASE + 1.15, [0.5, 0.4], [0.5, 0.4], shell, 0.84, [GOLD, PINK, GOLD, VIOLET]],
+      [RELEASE + 1.5, [0.1, 0.26], [0.22, 0.66], shell, 0.46, [CYAN, GOLD]],
+      [RELEASE + 1.65, [0.9, 0.26], [0.78, 0.16], shell, 0.46, [PINK, GOLD]],
+      [RELEASE + 2.1, [0.22, 0.4], [0.34, 0.28], willow, 0.8],
+      [RELEASE + 2.3, [0.78, 0.4], [0.66, 0.56], willow, 0.8],
+      [RELEASE + 2.5, [0.5, 0.38], [0.5, 0.42], willow, 0.84],
     ];
 
     /* ----- The flower -----
@@ -1352,6 +1366,58 @@
             z, sign: Math.random() < 0.3 ? pick(SIGNS) : "", color: pick([IVORY, GOLD]), late: GOLD, life: random(0.9, 2), size: 0.9, drag: 0.5, gravity: -14, twinkle: 0.7,
           });
         }
+      }
+    }
+
+    // Faint mountains under the fireworks, in two rows. They stay below everything else.
+    let ridges = [];
+    function buildRidges() {
+      ridges = [[0.77, 0.1, "17 18 27"], [0.86, 0.06, "9 10 15"]].map(([base, tall, color]) => {
+        const shape = new Path2D(), steps = Math.ceil(width / 7), phase = random(0, 50);
+        shape.moveTo(-20, height);
+        for (let i = -3; i <= steps + 3; i++) {
+          const at = (i / steps) * Math.max(3, width / height * 4.2) + phase;
+          let peak = 0;
+          for (let n = 0, size = 1, often = 1; n < 5; n++, size *= 0.48, often *= 2.13) peak += size * (1 - 2 * Math.abs(((at * often + n * 0.37) % 1) - 0.5));
+          shape.lineTo(i * 7, height * (base + tall * (1 - peak)));
+        }
+        shape.lineTo(width + 20, height);
+        const tint = context.createLinearGradient(0, height * (base - tall), 0, height * (base + 0.12));
+        tint.addColorStop(0, `rgb(${color})`);
+        tint.addColorStop(1, "#000");
+        return { shape, tint };
+      });
+    }
+
+    function drawRidges() {
+      const light = smooth((clock - RELEASE - 0.8) / 1.3) * (1 - smooth((clock - YEAR_AT + 1.3) / 1.2));
+      if (!INTRO_RIDGE || light <= 0) return;
+      if (!ridges.length) buildRidges();
+      context.globalAlpha = light;
+      for (const { shape, tint } of ridges) {
+        context.fillStyle = tint;
+        context.fill(shape);
+      }
+      context.globalAlpha = 1;
+    }
+
+    // Bright tips, so that every big burst is made of stars.
+    function drawStars() {
+      const size = 1.9 * Math.max(0.75, unit), groups = new Map();
+      for (const p of sparks) {
+        if (!p.star || p.age < 0.25) continue;
+        const left = 1 - p.age / p.life, [x, y] = sway(p);
+        const alpha = Math.min(1, left * 2, p.age * 1.3) * (left < 0.6 && Math.random() < p.twinkle ? 0.25 : 0.9);
+        const look = `${left > 0.45 ? "255 246 226" : p.late}|${Math.ceil(alpha * 6) / 6}`;
+        let path = groups.get(look);
+        if (!path) groups.set(look, path = new Path2D());
+        path.rect(x - size / 2, y - size / 2, size, size);
+      }
+      for (const [look, path] of groups) {
+        const [color, alpha] = look.split("|");
+        context.globalAlpha = alpha;
+        context.fillStyle = `rgb(${color})`;
+        context.fill(path);
       }
     }
 
@@ -1478,7 +1544,8 @@
             continue;
           }
         } else if (p.age > p.life) {
-          if (p.pops) crackle(p.x, p.y, 26, 170 * Math.min(1, p.pops * 1.2));
+          if (p.pops) split(p.x, p.y, p.pops);
+          if (p.crackles && p.y < height * 0.8) crackle(p.x, p.y, 9, 110);
           continue;
         }
         if (p.sheds && p.age > 0.7 && Math.random() < p.sheds * dt) ember(p.x, p.y, { z: p.z, life: random(0.3, 0.8) });
@@ -1495,7 +1562,7 @@
       // Fade the trails. The small subtraction clears what rounding would leave behind.
       ink.globalAlpha = 1;
       ink.globalCompositeOperation = "source-over";
-      ink.fillStyle = `rgb(0 0 0 / ${1 - Math.exp(-1.5 * dt)})`;
+      ink.fillStyle = `rgb(0 0 0 / ${1 - Math.exp(-(clock < YEAR_AT - 0.5 ? 0.95 : 1.6) * dt)})`; // trails last longer in the finale
       ink.fillRect(...inkArea());
       fadeDebt += dt * 60;
       const less = Math.floor(fadeDebt);
@@ -1508,21 +1575,28 @@
         ink.fillRect(...inkArea());
       }
 
+      // Trails that look the same are drawn together, which is many times faster.
       ink.globalCompositeOperation = "screen";
+      const groups = new Map();
       for (const p of sparks) {
         const left = 1 - p.age / p.life;
-        let alpha = Math.min(1, left * 1.7);
+        let alpha = Math.min(1, left * 1.7) * Math.min(1, 0.3 + p.age * 1.6); // dimmer while packed together, so colors stay
         if (left < 0.7 && Math.random() < p.twinkle) alpha *= Math.random() < 0.25 ? 1.6 : 0.3;
-        ink.globalAlpha = Math.min(1, alpha);
-        ink.strokeStyle = `rgb(${left > 0.5 ? p.color : p.late})`;
-        ink.lineWidth = p.size * Math.max(0.75, unit);
-        ink.beginPath();
         const [x, y] = sway(p);
-        ink.moveTo(p.fromX, p.fromY);
-        ink.lineTo(x + 0.01, y);
-        ink.stroke();
+        const look = `${left > 0.5 ? p.color : p.late}|${Math.ceil(Math.min(1, alpha) * 8) / 8}|${Math.round(p.size * 3) / 3}|${p.batch}`;
+        let path = groups.get(look);
+        if (!path) groups.set(look, path = new Path2D());
+        path.moveTo(p.fromX, p.fromY);
+        path.lineTo(x + 0.01, y);
         p.fromX = x;
         p.fromY = y;
+      }
+      for (const [look, path] of groups) {
+        const [color, alpha, size] = look.split("|");
+        ink.globalAlpha = alpha;
+        ink.strokeStyle = `rgb(${color})`;
+        ink.lineWidth = size * Math.max(0.75, unit);
+        ink.stroke(path);
       }
 
       ink.globalCompositeOperation = "source-over";
@@ -1555,6 +1629,7 @@
         context.fillStyle = shade;
         context.fillRect(0, height - 150, width, 150);
       }
+      drawRidges();
       context.save();
       // Zoom, sway and roll around the middle of the scene, then drift.
       context.translate(width / 2 + camera.panX - camera.side * camera.zoom, height * EYE + camera.panY + camera.rise * camera.zoom);
@@ -1567,6 +1642,7 @@
       context.drawImage(ink.canvas, ...inkArea());
       context.globalAlpha = 0.55;
       context.drawImage(glow.canvas, ...inkArea());
+      drawStars();
       drawRiders();
       context.restore();
     }
