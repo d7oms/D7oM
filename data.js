@@ -68,20 +68,21 @@ const SITE_DATA = {
   /* ---------- Notes / journal ----------
      date: "YYYY-MM-DD". Newest is shown first.
      body: one "quoted" string per paragraph.                         */
-  notes: [
-    {
-      title: "2027",
-      date: "2026-12-28",
-      body: [ `
-— graduate.
-— pick the right path.
-— ship what I start.
-— guard my prayers.
-— leave 2026 in 2026.`,
-      ],
-    },
-  ],
-
+ notes: [
+      {
+        title: "2027",
+        date: "2027-01-01",
+        body: [
+          "إن شاء الله 2027 سنة خير وفرحة لي بإذن الله تعالى",
+          "— أول شي الله يثبتني على دينك وتقوتك يا رب.",
+          "— ويسخر لي رزق خير لي ولا شر علي.",
+          "— وإن شاء الله أرفع راس الوالدين وألقى رضاهم.",
+          "— وإن شاء الله إنك توفقني في دراستي وأخش التخصص اللي أبغاه وإنه يكون خير لي.",
+          "— وإن شاء الله أكون خفيف ظل، بسيط مع الكل، لا حقد ولا زعل، وإذا خطيت في حق أحد السموحة منه، وباب الرضى مفتوح دايم.",
+          "— والله يديم القريبين مني، ويبعد عنا كل شر ويسخر لنا الناس الطيبة.",
+        ],
+      },
+    ],
   /* ---------- Lists ----------
      Each item is one line:  { title: "Name", done: false },
      Change false to true once it's finished. The counters update themselves.
