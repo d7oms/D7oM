@@ -96,15 +96,15 @@ body.locked { overflow: hidden; }
 .intro #intro-timer { display: block; top: calc(1.25rem + env(safe-area-inset-top)); right: 1.5rem; }
 #intro-timer i { font-style: normal; color: #ffc45c; }
 .intro #intro-status {
-  display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1.5em;
-  inset: auto 1rem calc(1.25rem + env(safe-area-inset-bottom));
+  display: flex; flex-wrap: wrap; gap: 0 1.5em;
+  inset: auto 1.5rem calc(1.25rem + env(safe-area-inset-bottom));
 }
 #intro-timer b, #intro-status b { display: inline-block; font-weight: 400; color: #f1e6d0; }
 #intro-status [data-count="state"] { color: #ffc45c; }
 /* Fixed widths, so the line stays still while the numbers run. */
 [data-count="clock"] { min-width: 6ch; text-align: left; }
-[data-count="particles"], [data-count="letters"], [data-count="zoom"] { min-width: 5ch; text-align: left; }
-[data-count="rockets"], [data-count="bursts"] { min-width: 3ch; text-align: left; }
+[data-count="particles"], [data-count="seeds"], [data-count="letters"] { min-width: 5ch; text-align: left; }
+[data-count="state"] { min-width: 9ch; text-align: left; }
 @keyframes breathe { 50% { opacity: 0.6; } }
 
 /* ---------- Page entrance ---------- */

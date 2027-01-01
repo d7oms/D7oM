@@ -547,11 +547,433 @@
     run();
   }
 
+  /* ---------- Sunflower ----------
+     One sunflower that grows and opens, drawn on the graphics card (WebGL).
+     Every part is a curved surface in 3D: petals, sepals and leaves are the same kind
+     of sheet, bent along its length. Each surface is drawn twice, first as a dark solid
+     so that near parts hide far ones, then as many thousands of bright grains on top,
+     which give it its texture, light and soft edges.
+     All sizes are in pixels of the scene, from its middle, with y upwards. */
+  const FLOWER_SHADER = `
+    precision highp float;
+    attribute vec2 spot;  // along (0 to 1) and across (-1 to 1) the sheet
+    attribute vec4 place; // angle around the head, layer (0 outside, 1 inside), length, width
+    attribute vec4 luck;  // random numbers: shape, color, grain, bend
+    attribute float kind; // 0 petal, 1 sepal, 2 leaf, 3 stem, 4 seed, 5 bed of the seeds
+    uniform mat3 frame;   // which way the head (or this leaf) faces
+    uniform vec3 origin;
+    uniform float scale, petals, sepals, swell, grown, time, burn, hurry, foot, stemLong, stemWide, budded, grain, far;
+    uniform vec4 view;    // zoom, yaw, pitch, roll
+    uniform vec2 middle, look, screen;
+    varying vec3 tint;
+    varying vec3 detail;  // along, across, random
+    varying vec2 glowing; // how bright the edge is, how hot from burning
+    varying float what;
+
+    vec3 stemAt(float s) {
+      float lean = s * s;
+      return vec3(
+        stemLong * (0.13 * sin(s * 2.7 + 0.25) + 0.023 - 0.07 * lean) + stemLong * lean * (0.028 * sin(time * 1.15) + 0.012 * sin(time * 2.3 + 1.0)),
+        foot + stemLong * s, stemLong * 0.05 * sin(s * 3.1) + stemLong * 0.03 * lean * sin(time * 0.9));
+    }
+
+    // A sheet whose slope turns evenly from "from" to "to" along its length.
+    vec3 sheet(vec2 at, float flatness, float from, float to, float start, float longs, float wide, float cup) {
+      float u = at.x, v = at.y, turn = to - from;
+      if (abs(turn) < 0.02) turn = 0.02;
+      float angle = from + turn * u;
+      float out_ = start + longs * (sin(angle) - sin(from)) / turn, up = longs * (cos(from) - cos(angle)) / turn;
+      float lift = cup * v * v * wide;
+      out_ -= sin(angle) * lift;
+      up += cos(angle) * lift;
+      float side = v * wide, curl = clamp(side / max(out_, 0.02), -1.3, 1.3);
+      float a = place.x;
+      vec3 straight = vec3(cos(a) * out_ - sin(a) * side, sin(a) * out_ + cos(a) * side, up);
+      vec3 wrapped = vec3(cos(a + curl) * out_, sin(a + curl) * out_, up);
+      return mix(wrapped, straight, flatness);
+    }
+
+    float petalOpen() {
+      float wait = place.y * 0.5 + luck.x * 0.1, t = clamp(petals * 1.62 - wait, 0.0, 1.0);
+      return t * t * (3.0 - 2.0 * t);
+    }
+
+    vec3 surface(vec2 at) {
+      float u = at.x, v = at.y;
+      if (kind < 0.5) {
+        float open = petalOpen(), layer = place.y;
+        float wide = place.w * (0.42 + 0.58 * smoothstep(0.0, 0.42, u)) * pow(max(0.0, 1.0 - pow(u, 2.7)), 0.72) * mix(0.8, 1.0, open);
+        float from = mix(-0.15, mix(0.12, 0.72, layer) + (luck.w - 0.5) * 0.3, open);
+        float to = mix(2.95, mix(-0.42, 0.42, layer) + (luck.x - 0.5) * 0.85, open);
+        vec3 p = sheet(at, open, from, to, mix(0.05, 0.33 - layer * 0.03, open), mix(0.37, place.z, open) * mix(0.55, 1.0, swell), wide, mix(0.1, 0.55 + 0.5 * luck.w, open));
+        // A fold along the middle, fine ribs, a wavy rim and a slight twist.
+        float ribs = -0.020 * exp(-v * v * 26.0) + 0.0045 * cos(v * 13.0 + luck.x * 5.0);
+        float narrow = wide / place.w, wave = 0.045 * narrow * open * v * abs(v) * sin(u * 8.0 + luck.x * 30.0) * u;
+        p.z += (ribs * smoothstep(0.0, 0.3, u) * narrow + wave + (luck.w - 0.5) * 0.13 * v * u * open * narrow + layer * 0.03 * open);
+        p.z += 0.012 * u * sin(time * 1.6 + place.x * 3.0) * open;
+        return p;
+      }
+      if (kind < 1.5) {
+        float t = clamp(sepals * 1.35 - luck.x * 0.3, 0.0, 1.0), open = t * t * (3.0 - 2.0 * t);
+        float wide = place.w * (0.75 + 0.25 * smoothstep(0.0, 0.3, u)) * pow(max(0.0, 1.0 - pow(u, 1.7)), 0.85);
+        vec3 p = sheet(at, open, mix(-0.2, 0.1 - 0.35 * luck.x, open), mix(3.0 - place.y * 0.25, -0.3 - luck.w * 0.75, open),
+          mix(0.05, 0.15, open), place.z * mix(1.12, 1.25, open) * mix(0.62, 1.0, swell), wide, 0.15);
+        p.z -= 0.012 + 0.03 * open + 0.012 * place.y;
+        return p;
+      }
+      if (kind < 2.5) {
+        float unfold = grown * grown * (3.0 - 2.0 * grown);
+        float blade = smoothstep(0.1, 0.34, u);
+        float wide = place.w * (0.07 + blade * pow(max(0.0, 1.0 - pow(max(0.0, (u - 0.1) / 0.9), 1.55)), 0.8)) * mix(0.25, 1.0, unfold);
+        wide *= 1.0 + 0.05 * sin(u * 52.0) * blade;
+        vec3 p = sheet(at, 1.0, mix(1.35, 0.75, unfold), mix(1.1, -0.75 - luck.w * 0.4, unfold), 0.0, 1.0, wide, mix(1.6, 0.42, unfold));
+        p.z += min(1.0, wide / place.w) * (-0.03 * exp(-v * v * 40.0) + 0.012 * sin((u - abs(v) * 0.22) * 46.0) * (1.0 - abs(v)) * blade + 0.05 * v * abs(v) * sin(u * 9.0 + luck.w * 9.0));
+        p.z += 0.03 * u * sin(time * 1.3 + luck.w * 9.0);
+        return p * grown;
+      }
+      if (kind < 3.5) {
+        float s = u * hurry;
+        vec3 a = stemAt(s), along = normalize(stemAt(s + 0.01) - a), across = normalize(cross(along, vec3(0.0, 0.0, 1.0))), front = cross(across, along);
+        float round_ = v * 3.14159, wide = stemWide * mix(0.5, 1.0, hurry) * mix(1.25, 0.8, s) * mix(min(1.0, sqrt(max(0.0, (1.0 - u) * hurry * 7.0))), 1.0, budded);
+        wide *= 1.0 + 0.07 * sin(round_ * 5.0 + s * 4.0);
+        return a + (across * sin(round_) + front * cos(round_)) * wide;
+      }
+      // The seeds sit on a dome that grows as the flower opens.
+      float open = smoothstep(0.15, 1.0, petals), wide = mix(0.05, 0.375, open);
+      float ring = kind < 4.5 ? place.y : u, a = place.x;
+      if (kind > 4.5) a = v * 3.14159;
+      float dome = (0.02 + 0.115 * (1.0 - ring * ring) - 0.05 * exp(-ring * ring * 9.0)) * open + 0.02;
+      vec3 p = vec3(cos(a) * ring * wide, sin(a) * ring * wide, dome);
+      if (kind < 4.5) {
+        float size = place.z * wide, rim = smoothstep(0.62, 0.95, ring);
+        vec2 b = spot * size;
+        p.xy += vec2(cos(a) * b.x - sin(a) * b.y, sin(a) * b.x + cos(a) * b.y);
+        p.z += place.w * size * mix(0.9, 2.3, rim * smoothstep(0.4, 1.0, petals)) * (0.8 + 0.4 * luck.x) ;
+        p.xy += normalize(p.xy + 0.0001) * place.w * size * rim * 0.7;
+      }
+      return p;
+    }
+
+    vec3 world(vec3 p) { return kind > 2.5 && kind < 3.5 ? p : origin + frame * p * scale; }
+
+    void main() {
+      vec2 at = spot;
+      vec3 p, normal;
+      what = kind;
+      if (kind > 3.5) {
+        p = surface(at);
+        float ring = kind < 4.5 ? place.y : at.x;
+        // Each seed is a small rounded bump: its sides lean away from its middle.
+        float ca = cos(place.x), sa = sin(place.x);
+        vec3 bump = kind < 4.5 ? vec3(ca * at.x - sa * at.y, sa * at.x + ca * at.y, 0.55) : vec3(0.0, 0.0, 1.0);
+        normal = normalize(frame * (bump + vec3(ca, sa, 0.0) * ring * 0.5));
+        p = world(p);
+      } else {
+        p = world(surface(at));
+        vec3 alongIt = world(surface(at + vec2(0.012, 0.0))) - p, acrossIt = world(surface(at + vec2(0.0, 0.02))) - p;
+        if (at.x > 0.97) alongIt = p - world(surface(at - vec2(0.012, 0.0)));
+        normal = normalize(cross(alongIt, acrossIt) + vec3(0.0, 0.0, 0.00001));
+      }
+
+      // Light from the upper left in front, a cool rim from behind, and light shining through thin petals.
+      vec3 sun = normalize(vec3(-0.5, 0.68, 0.62));
+      bool behind = normal.z < 0.0;
+      vec3 facing = behind ? -normal : normal;
+      float light = clamp(dot(facing, sun) * 0.72 + 0.28, 0.0, 1.0), through = clamp(-dot(facing, sun), 0.0, 1.0);
+      float shine = pow(clamp(dot(facing, normalize(sun + vec3(0.0, 0.0, 1.0))), 0.0, 1.0), 22.0);
+      float rim = pow(1.0 - abs(facing.z), 3.0);
+      float u = at.x, v = at.y, edge = 0.0;
+      vec3 color;
+      if (kind < 0.5) {
+        float open = petalOpen();
+        color = mix(vec3(0.78, 0.24, 0.01), vec3(1.0, 0.56, 0.03), smoothstep(0.0, 0.45, u));
+        color = mix(color, vec3(1.0, 0.80, 0.16), smoothstep(0.30, 0.95, u + (luck.y - 0.5) * 0.35));
+        color = mix(color, vec3(0.80, 0.30, 0.02), 0.5 * (0.5 + 0.5 * cos(v * 16.0 + luck.x * 6.0)) * (1.0 - u * 0.6));
+        color = mix(color, vec3(0.72, 0.62, 0.10), 0.45 * (1.0 - open));
+        // Shadows: deep near the seeds, and under the layers above.
+        float shade = mix(0.20, 1.0, smoothstep(0.05, 0.62, u + place.y * 0.12)) * mix(0.62, 1.08, place.y);
+        shade = mix(0.85, shade, open) * mix(0.72, 1.0, abs(v) * 0.5 + 0.5);
+        color *= (0.34 + 1.35 * light + 0.5 * through) * shade;
+        color += vec3(1.0, 0.85, 0.5) * shine * 0.28 * shade + vec3(0.9, 0.4, 0.08) * rim * 0.22 * shade;
+        edge = max(smoothstep(0.80, 1.0, abs(v)) * smoothstep(0.1, 0.4, u), smoothstep(0.90, 1.0, u)) * mix(0.35, 1.0, light) * mix(0.5, 1.0, shade);
+      } else if (kind < 1.5) {
+        color = mix(vec3(0.09, 0.26, 0.06), vec3(0.36, 0.58, 0.16), u * 0.7 + luck.y * 0.3);
+        color = mix(color, vec3(0.55, 0.72, 0.30), exp(-v * v * 50.0) * 0.45);
+        color *= (0.16 + 1.05 * light + 0.2 * through) * mix(0.55, 1.0, smoothstep(0.0, 0.35, u));
+        color += vec3(0.6, 0.85, 0.5) * (shine * 0.2 + rim * 0.16);
+        edge = max(smoothstep(0.78, 1.0, abs(v)), smoothstep(0.9, 1.0, u)) * 0.5 * light;
+      } else if (kind < 2.5) {
+        float veins = pow(0.5 + 0.5 * sin((u - abs(v) * 0.22) * 46.0), 8.0) * (1.0 - abs(v) * 0.5) + exp(-v * v * 260.0) * 1.2;
+        color = mix(vec3(0.04, 0.20, 0.07), vec3(0.18, 0.47, 0.13), 0.35 + u * 0.35 + luck.y * 0.3);
+        color = mix(color, vec3(0.46, 0.70, 0.30), clamp(veins, 0.0, 1.0) * 0.45);
+        color *= (0.12 + 1.1 * light + 0.35 * through);
+        color += vec3(0.55, 0.85, 0.5) * (shine * 0.3 + rim * 0.14);
+        edge = smoothstep(0.86, 1.0, abs(v)) * 0.55 * light;
+      } else if (kind < 3.5) {
+        color = mix(vec3(0.10, 0.36, 0.14), vec3(0.34, 0.64, 0.25), luck.y * 0.6 + 0.3 * u);
+        color *= (0.22 + 1.2 * light) * smoothstep(-0.02, 0.10, u * hurry);
+        color += vec3(0.5, 0.85, 0.5) * (shine * 0.25 + rim * 0.22) * smoothstep(0.0, 0.1, u * hurry);
+        color = mix(color, color * 1.5 + vec3(0.05, 0.08, 0.01), (1.0 - budded) * smoothstep(0.75, 1.0, u));
+      } else if (kind < 4.5) {
+        float ring = place.y, wake = smoothstep(0.35, 1.0, petals);
+        vec3 heart = mix(vec3(0.30, 0.34, 0.07), vec3(0.55, 0.50, 0.12), luck.y), dark = mix(vec3(0.20, 0.075, 0.02), vec3(0.36, 0.15, 0.035), luck.y);
+        vec3 flame = mix(vec3(0.92, 0.42, 0.03), vec3(1.0, 0.72, 0.16), luck.y);
+        color = mix(mix(heart, dark, smoothstep(0.22, 0.42, ring)), flame, smoothstep(0.60, 0.86, ring + (luck.x - 0.5) * 0.12) * wake);
+        float top = clamp(place.w, 0.0, 1.0);
+        color *= (0.22 + 1.1 * light) * mix(0.18, 1.0, top);
+        // A glow that travels along the spirals.
+        float arm = 0.5 + 0.5 * sin(luck.w * 6.28318 - time * 1.1);
+        color += vec3(1.0, 0.56, 0.12) * top * top * (0.14 + 1.0 * pow(arm, 5.0)) * wake;
+        edge = top * 0.15;
+      } else color = vec3(0.07, 0.03, 0.01);
+
+      // Burning: the heat starts at the seeds and runs outwards, then down the stem.
+      float reach = kind < 0.5 ? 0.25 + 0.45 * u : kind < 1.5 ? 0.45 + 0.3 * u : kind < 2.5 ? 1.05 - (origin.y - foot) / stemLong * 0.5 : kind < 3.5 ? 1.35 - 0.6 * u : kind < 4.5 ? place.y * 0.25 : 0.35;
+      float heat = (burn - reach) / 0.3;
+      glowing = vec2(edge, heat);
+      tint = color;
+      detail = vec3(u, v, luck.z);
+
+      // To the screen.
+      vec3 q = p - vec3(look, 0.0);
+      float cy = cos(view.y), sy = sin(view.y), cp = cos(view.z), sp = sin(view.z), cr = cos(view.w), sr = sin(view.w);
+      q = vec3(q.x * cy + q.z * sy, q.y, q.z * cy - q.x * sy);
+      q = vec3(q.x, q.y * cp + q.z * sp, q.z * cp - q.y * sp) * view.x;
+      float near = far / max(far * 0.2, far - q.z);
+      q.xy = vec2(q.x * cr + q.y * sr, q.y * cr - q.x * sr) * near;
+      gl_Position = vec4((q.xy + middle) / (screen * 0.5), -q.z / (far * 2.0) - (grain > 0.0 ? 0.0012 : 0.0), 1.0);
+      gl_PointSize = max(1.0, grain * (0.65 + 0.8 * luck.z) * near);
+    }`;
+
+  const FLOWER_COLORS = `
+    precision highp float;
+    varying vec3 tint, detail;
+    varying vec2 glowing;
+    varying float what;
+    uniform float grain;
+    float noise(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec3 color = tint;
+      float chance = detail.z;
+      if (grain > 0.0) {
+        vec2 from = gl_PointCoord - 0.5;
+        if (dot(from, from) > 0.25) discard;
+        color *= 0.68 + 0.62 * chance;                       // every grain has its own brightness
+        color += vec3(1.0, 0.83, 0.48) * glowing.x * (what < 0.5 ? 0.5 : 0.0) * (0.5 + 0.8 * chance);
+        color += vec3(0.62, 0.86, 0.42) * glowing.x * (what > 0.5 && what < 3.0 ? 0.5 : 0.0);
+        color += tint * step(0.985, chance) * 0.7;
+      } else {
+        chance = noise(floor(detail.xy * vec2(260.0, 80.0)));
+        color *= what > 3.5 ? 1.0 : 0.74;
+      }
+      float heat = glowing.y;
+      if (heat > 0.0) {
+        if (heat > 0.35 + chance * 1.1) discard;
+        vec3 fire = mix(vec3(1.0, 0.66, 0.20), vec3(0.95, 0.26, 0.03), clamp(heat * 0.9, 0.0, 1.0));
+        color = mix(color, fire * (0.45 + chance * 0.9), clamp(heat * 1.6, 0.0, 1.0));
+      }
+      gl_FragColor = vec4(color, 1.0);
+    }`;
+
+  function createFlower() {
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl", { alpha: true, antialias: true, powerPreference: "high-performance" });
+    if (!gl) return null;
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, FLOWER_SHADER], [gl.FRAGMENT_SHADER, FLOWER_COLORS]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    gl.useProgram(program);
+    gl.enable(gl.DEPTH_TEST);
+    const uniforms = {};
+    for (let i = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i--;) {
+      const { name } = gl.getActiveUniform(program, i);
+      uniforms[name] = gl.getUniformLocation(program, name);
+    }
+    const set = (values) => {
+      for (const [name, value] of Object.entries(values)) {
+        if (typeof value === "number") gl.uniform1f(uniforms[name], value);
+        else if (value.length === 9) gl.uniformMatrix3fv(uniforms[name], false, value);
+        else gl[`uniform${value.length}fv`](uniforms[name], value);
+      }
+    };
+
+    /* The parts. One vertex is 11 numbers: spot, place, luck, kind. */
+    const SPIRAL = Math.PI * (3 - Math.sqrt(5)); // the golden angle, which spaces petals and seeds
+    const SEEDS = 1100;
+    const NUMBERS = 11, random = Math.random;
+    const buffers = [];
+    const upload = (numbers, mode) => {
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      const list = new Float32Array(numbers), count = list.length / NUMBERS;
+      if (mode === gl.POINTS) { // in random order, so that a slow device can draw just the first part
+        for (let i = count - 1; i > 0; i--) {
+          const other = Math.floor(random() * (i + 1)) * NUMBERS, here = i * NUMBERS;
+          for (let n = 0; n < NUMBERS; n++) [list[here + n], list[other + n]] = [list[other + n], list[here + n]];
+        }
+      }
+      gl.bufferData(gl.ARRAY_BUFFER, list, gl.STATIC_DRAW);
+      buffers.push(buffer);
+      return { buffer, mode, count };
+    };
+    // A solid sheet of small triangles, and the grains on top of it.
+    const sheet = (solid, grains, { place, luck, kind }, rows, columns, count) => {
+      const corner = (row, column) => solid.push(row / rows, (column / columns) * 2 - 1, ...place, ...luck, kind);
+      for (let row = 0; row < rows; row++) {
+        for (let column = 0; column < columns; column++) {
+          for (const [a, b] of [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]) corner(row + a, column + b);
+        }
+      }
+      for (let i = 0; i < count; i++) {
+        // A few more along the rim, for a soft bright edge.
+        const across = random() < 0.16 ? (random() < 0.5 ? -1 : 1) * (1 - random() * 0.05) : random() * 2 - 1;
+        grains.push(random(), across, ...place, luck[0], random(), random(), luck[3], kind);
+      }
+    };
+    const lucky = () => [random(), random(), random(), random()];
+    let parts;
+    function build(many) { // many: how dense the grains are
+      for (const buffer of buffers.splice(0)) gl.deleteBuffer(buffer);
+      const headSolid = [], headGrains = [], leafSolid = [], leafGrains = [], stemSolid = [], stemGrains = [];
+      const PETALS = 68;
+      for (let i = 0; i < PETALS; i++) {
+        const layer = i / (PETALS - 1), luck = lucky();
+        sheet(headSolid, headGrains, { kind: 0, luck, place: [i * SPIRAL, layer, (0.72 - 0.25 * layer) * (0.9 + 0.2 * random()), (0.118 - 0.03 * layer) * (0.88 + 0.28 * random())] }, 14, 8, Math.round(3200 * many * (1 - 0.45 * layer)));
+      }
+      for (let i = 0; i < 26; i++) {
+        sheet(headSolid, headGrains, { kind: 1, luck: lucky(), place: [i * SPIRAL, i / 25, 0.38 + 0.06 * random(), 0.088 + 0.02 * random()] }, 12, 6, Math.round(1300 * many));
+      }
+      sheet(headSolid, [], { kind: 5, luck: lucky(), place: [0, 0, 0, 0] }, 8, 28, 0);
+      for (let i = 0; i < SEEDS; i++) {
+        const ring = Math.sqrt((i + 0.5) / SEEDS), angle = i * SPIRAL, size = (1.02 / Math.sqrt(SEEDS)) * (0.9 + 0.25 * ring);
+        const luck = [random(), random(), random(), ((i % 34) / 34 + ring * 0.5) % 1];
+        const add = (list, x, y, top) => list.push(x, y, angle, ring, size, top, ...luck, 4);
+        const sides = 6;
+        for (let side = 0; side < sides; side++) { // a rounded, slightly long bump
+          const [a, b] = [side, side + 1].map((n) => (n / sides) * Math.PI * 2);
+          const low = (t) => [Math.cos(t) * 1.15, Math.sin(t) * 0.9, 0], mid = (t) => [Math.cos(t) * 0.68, Math.sin(t) * 0.5, 0.75], top = [0, 0, 1];
+          for (const corner of [low(a), low(b), mid(a), mid(a), low(b), mid(b), mid(a), mid(b), top]) add(headSolid, ...corner);
+        }
+        for (let n = 0; n < 7 * many; n++) {
+          const t = random() * 6.283, r = Math.sqrt(random());
+          luck[2] = random();
+          add(headGrains, Math.cos(t) * r, Math.sin(t) * r * 0.75, 1 - r * r * 0.8);
+        }
+      }
+      sheet(leafSolid, leafGrains, { kind: 2, luck: lucky(), place: [0, 0, 0, 0.36] }, 40, 12, Math.round(16000 * many));
+      sheet(stemSolid, stemGrains, { kind: 3, luck: lucky(), place: [0, 0, 0, 0] }, 60, 14, Math.round(34000 * many));
+      parts = [["stem", stemSolid, stemGrains], ["leaf", leafSolid, leafGrains], ["head", headSolid, headGrains]]
+        .map(([name, solid, grains]) => ({ name, solid: upload(solid, gl.TRIANGLES), grains: upload(grains, gl.POINTS) }));
+    }
+
+    const ease = (value) => { const t = Math.min(1, Math.max(0, value)); return t * t * (3 - 2 * t); };
+    let width = 1, height = 1, density = 0;
+    const size = {}; // in pixels of the scene
+
+    // The same curve as stemAt in the shader.
+    function stemAt(s, time) {
+      const { long } = size, lean = s * s;
+      return [
+        long * (0.13 * Math.sin(s * 2.7 + 0.25) + 0.023 - 0.07 * lean) + long * lean * (0.028 * Math.sin(time * 1.15) + 0.012 * Math.sin(time * 2.3 + 1)),
+        size.foot + long * s, long * 0.05 * Math.sin(s * 3.1) + long * 0.03 * lean * Math.sin(time * 0.9),
+      ];
+    }
+
+    // Everything that changes over the clock.
+    function stage(clock, time) {
+      const hurry = 0.03 + 0.97 * ease((clock + 0.25) / 2.75);
+      const [x, y, z] = stemAt(hurry, time);
+      const bloom = ease((clock - 2.7) / 2.5);
+      const tilt = 0.28 + 0.86 * ease((clock - 1.9) / 2.7), turn = -0.22 + 0.06 * Math.sin(time * 0.8); // from looking up to facing us
+      const axis = [Math.sin(tilt) * Math.sin(turn), Math.cos(tilt), Math.sin(tilt) * Math.cos(turn)];
+      return {
+        hurry, bloom, tip: [x, y, z], axis,
+        petals: Math.min(1, Math.max(0, (clock - 2.75) / 2.55)), sepals: ease((clock - 2.45) / 1.5),
+        swell: ease((clock - 1.5) / 1.9), budded: ease((clock - 1.1) / 0.6),
+        scale: size.head * (0.1 + 0.9 * ease((clock - 0.95) / 2.1)) * ease((clock - 0.9) / 0.5),
+      };
+    }
+
+    // Right, up and out of something that faces along "axis", as the columns of a matrix.
+    function facing(axis) {
+      const [x, y, z] = axis, flat = Math.hypot(x, z) || 1;
+      const right = [z / flat, 0, -x / flat];
+      const up = [y * right[2] - z * right[1], z * right[0] - x * right[2], x * right[1] - y * right[0]];
+      return [...right, ...up, ...axis];
+    }
+
+    // Where the leaves sit on the stem, which way they point and how big they are.
+    const LEAVES = [[0.2, 2.75, 0.94], [0.37, 0.35, 1], [0.55, 3.5, 0.8], [0.7, -0.45, 0.62], [0.83, 2.5, 0.4]];
+
+    return {
+      canvas, seeds: SEEDS, size, stage,
+      resize(across, tall, ratio) {
+        width = across;
+        height = tall;
+        canvas.width = Math.ceil(across * ratio);
+        canvas.height = Math.ceil(tall * ratio);
+        size.head = Math.min(tall * 0.262, across * 0.345);
+        size.foot = -tall * 0.345; // the foot of the stem, below the middle of the scene
+        size.long = tall * 0.41;
+        size.wide = size.head * 0.04;
+        size.ratio = ratio;
+        // Enough grains to cover the flower at this size.
+        if (!density) build(density = Math.min(across < 700 ? 0.75 : 1.2, Math.max(0.4, (size.head * ratio) / 250)));
+      },
+      // Where a grain of the open flower is in the scene: angle and distance (0 to 1) from its middle.
+      petalAt(now, angle, away) {
+        const f = facing(now.axis), a = Math.cos(angle) * away * now.scale, b = Math.sin(angle) * away * now.scale, c = 0.14 * (1 - away) * now.scale;
+        return [0, 1, 2].map((i) => now.tip[i] + f[i] * a + f[i + 3] * b + f[i + 6] * c);
+      },
+      draw({ now, time, burn, detail, zoom, yaw, pitch, roll, middle, look }) {
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.clearColor(0, 0, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        const shared = {
+          time, burn, petals: now.petals, sepals: now.sepals, swell: now.swell, hurry: now.hurry, budded: now.budded,
+          foot: size.foot, stemLong: size.long, stemWide: size.wide, far: Math.max(width, height) * 1.6, view: [zoom, yaw, pitch, roll], middle, look, screen: [width, height],
+        };
+        set(shared);
+        const grain = Math.min(2.6, Math.max(1.4, 1.2 * size.ratio)) * Math.min(1.5, Math.max(0.9, Math.sqrt(zoom / 1.25)));
+        for (const { name, solid, grains } of parts) {
+          if (name === "head" && now.scale <= 0) continue;
+          const copies = name === "leaf" ? LEAVES : [null];
+          for (const leaf of copies) {
+            if (leaf) {
+              const [at, angle, big] = leaf, grown = ease((now.hurry - at - 0.02) / 0.5);
+              if (grown <= 0) continue;
+              const [x, y, z] = stemAt(at, time), out = [Math.cos(angle), 0, Math.sin(angle) * 0.9 + 0.35], long = Math.hypot(...out), [a, , c] = out.map((n) => n / long);
+              set({ frame: [a, 0, c, c, 0, -a, 0, 1, 0], origin: [x, y, z], scale: size.head * 0.95 * big, grown });
+            } else set({ frame: facing(now.axis), origin: now.tip, scale: now.scale, grown: 1 });
+            for (const [part, grainSize] of [[solid, 0], [grains, grain]]) {
+              set({ grain: grainSize });
+              gl.bindBuffer(gl.ARRAY_BUFFER, part.buffer);
+              let offset = 0;
+              for (const [attribute, numbers] of [["spot", 2], ["place", 4], ["luck", 4], ["kind", 1]]) {
+                const where = gl.getAttribLocation(program, attribute);
+                gl.enableVertexAttribArray(where);
+                gl.vertexAttribPointer(where, numbers, gl.FLOAT, false, NUMBERS * 4, offset * 4);
+                offset += numbers;
+              }
+              gl.drawArrays(part.mode, 0, grainSize ? Math.round(part.count * detail) : part.count);
+            }
+          }
+        }
+      },
+      stop() { gl.getExtension("WEBGL_lose_context")?.loseContext(); },
+    };
+  }
+
   /* ---------- Intro ----------
-     Starts on one solid letter D. On click it dissolves into a deep field of
-     characters, which curve in and form a glowing stem. The stem catches fire and
-     sends up the fireworks, sparks gather into the year, then fall away as the
-     title fades in.
+     On click a sunflower sprouts, grows and opens (createFlower above). At full
+     bloom it catches fire from the middle and sends up the fireworks, sparks gather
+     into the year, then fall away as the title fades in.
      Sparks are drawn onto "ink", a black layer that slowly fades, so everything
      that moves leaves a trail. A small copy of ink, added on top, is their glow.
      Only the canvas moves with the camera: all page text is HTML on top of it, and
@@ -560,8 +982,8 @@
 
   function createIntro({ onTitle, onDone }) {
     // The show, in seconds from the click.
-    const RELEASE = 3.5; // the stem is complete and catches fire
-    const YEAR_AT = RELEASE + 5.8;
+    const RELEASE = 5.5; // the flower is fully open and catches fire
+    const YEAR_AT = RELEASE + 5;
     const YEAR_FORMED = YEAR_AT + 1.5;
     const YEAR_ENDS = YEAR_FORMED + 2.5;
     const TITLE_AT = YEAR_ENDS + 1.5;
@@ -584,7 +1006,6 @@
     let sparks = [], letters = [];
     let cues = [], clock = -1; // clock is negative until start()
     let time = 0, wind = 0, fadeDebt = 0;
-    let rocketsSent = 0, burstsSeen = 0;
     let detail = 1, sharpness = 1, frameTime = 1 / 60; // both drop on slow devices
     let last = 0, request = 0, stopped = false;
 
@@ -618,7 +1039,7 @@
       }
       ink.drawImage(trails, ...inkArea());
       ink.lineCap = "round";
-      if (moved && clock < RELEASE) buildGlyphs();
+      flower?.resize(width, height, ratio);
       if (moved && letters.length) {
         const spots = sampleYear();
         letters.forEach((letter, i) => Object.assign(letter, spots[i % spots.length]));
@@ -627,12 +1048,14 @@
 
     /* ----- The camera ----- */
     const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-    const camera = { depth: 0, speed: 0, zoom: 1, yaw: 0, pitch: 0, roll: 0, panX: 0, panY: 0 };
+    const camera = { depth: 0, speed: 0, zoom: 1, yaw: 0, pitch: 0, roll: 0, panX: 0, panY: 0, side: 0, rise: 0 }; // side, rise: how far beside and above the middle of the scene it looks
     const CLOSEST = 1.3; // during the fireworks, which launch() fits into it
     const panLimit = () => ({ x: width * 0.025, y: height * 0.012 });
 
     function wantedZoom() {
-      if (clock < 0) return macro * (1 + 0.012 * Math.sin(time * 0.9));
+      if (clock < 1.5) return 2.3; // close to the sprout
+      if (clock < 2.6) return 1.75;
+      if (clock < RELEASE - 1.6) return 1.45;
       if (clock < YEAR_FORMED - 0.3) return 1.23 + 0.05 * Math.sin((clock - RELEASE) * 1.3);
       if (clock < TITLE_AT) return 1.02 + 0.02 * Math.sin((clock - YEAR_AT) * 1.1);
       return 1.05;
@@ -640,16 +1063,21 @@
 
     function stepCamera(dt) {
       // A critically damped spring on the logarithm of the zoom, so pulling back feels even all the way.
-      const pull = clock < 0 ? 2 : clock < RELEASE ? 2.15 : 3;
+      const pull = clock < RELEASE ? 1.9 : 3;
       camera.speed += (pull * pull * (Math.log(wantedZoom()) - camera.depth) - 2 * pull * camera.speed) * dt;
       camera.depth += camera.speed * dt;
       camera.zoom = Math.exp(camera.depth);
-      // Calm over the D and the stem, a wide orbit around the fireworks, steadier while the year is read.
+      // Follow the tip of the stem up, then settle on the middle of the scene.
+      const [tipX, tipY] = flower && clock < RELEASE ? flower.stage(Math.max(0, clock), time).tip : [0, 0];
+      const settle = smooth((clock - 2.5) / 2), follow = clock < 0 ? 1 : 1 - Math.exp(-4 * dt);
+      camera.side += (tipX * (1 - settle) - camera.side) * follow;
+      camera.rise += (Math.max(tipY, -height * 0.345 + (height * 0.43) / camera.zoom) * (1 - settle) - camera.rise) * follow;
+      // Calm over the flower, a wide orbit around the fireworks, steadier while the year is read.
       const reading = clock > YEAR_AT - 0.4;
       const open = clamp((clock - RELEASE + 0.6) / 1.2, 0, 1);
       const orbit = reading ? 0.3 : 0.3 + 0.7 * open, ease = 1 - Math.exp(-2.2 * dt);
       const around = Math.max(0, clock) * 0.95, limit = panLimit();
-      const turn = clock < 0 ? Math.sin(time * 0.5) : Math.sin(around);
+      const turn = Math.sin(around);
       camera.yaw += (turn * 0.34 * orbit - camera.yaw) * ease;
       camera.pitch += (Math.sin(time * 0.43 + 1) * 0.16 * orbit - camera.pitch) * ease;
       camera.roll += (Math.sin(around * 0.8) * 0.035 * open * orbit - camera.roll) * ease;
@@ -703,14 +1131,13 @@
       };
     }
 
-    // Fires a rocket out of the stem, from the tip closest to where it is going.
+    // Fires a rocket out of the head of the flower. The first burst is the flower itself.
     function launch(number) {
       const [, wide, tall, kind, share, colors] = ROCKETS[number];
       const { x, y, size } = fit(...(width > height ? wide : tall), share);
-      const tips = branches.map((branch) => stemPlace(branch.at(1))).filter((tip) => tip[1] > y + height * 0.05);
-      const near = (tip) => Math.hypot(tip[0] - x, tip[1] - y);
-      const [fromX, fromY] = tips.sort((a, b) => near(a) - near(b))[0] || stemPlace([0, 0.3]);
-      const from = { x: fromX, y: fromY };
+      const head = flowerHead();
+      if (!number) return kind(head.x, head.y, size, colors);
+      const from = { x: head.x, y: Math.max(head.y, y + height * 0.12) };
       const rise = Math.max(height * 0.06, from.y - y);
       const gravity = rise * 1.25, drag = 0.5;
       // Find the starting speed that runs out right at the target height.
@@ -724,7 +1151,6 @@
         }
         if (climbed < rise) low = middle; else high = middle;
       }
-      rocketsSent++;
       spark(from.x, from.y, (x - from.x) / 1.1, -high, {
         rocket: (atX, atY) => kind(atX, atY, size, colors), life: 9, drag, gravity: gravity / unit, size: 2.4, color: IVORY, late: IVORY, twinkle: 0,
       });
@@ -735,7 +1161,6 @@
 
     // The big round shell: gold heart, colored rim, and satellites that pop at the edge.
     function shell(x, y, size, colors) {
-      burstsSeen++;
       const turn = random(0, Math.PI * 2);
       sphere(amount(400 * Math.sqrt(size)), 560 * size, (vx, vy, angle, i) => {
         const sector = Math.floor(((angle + turn) / (Math.PI * 2)) * colors.length * 2 + random(-1, 1) + colors.length * 2);
@@ -752,7 +1177,6 @@
     }
 
     function crackle(x, y, count = 26, speed = 170) {
-      burstsSeen++;
       const color = pick([GOLD, PINK, MAGENTA, VIOLET, CYAN]);
       sphere(amount(count), speed, (vx, vy) =>
         spark(x, y, vx * random(0.5, 1), vy * random(0.5, 1), { color, life: random(0.5, 1.25), size: 1.1, drag: 2.6, twinkle: 0.9 }));
@@ -760,7 +1184,6 @@
 
     // Golden rain: slow, heavy sparks that arch over and hang on the way down.
     function willow(x, y, size) {
-      burstsSeen++;
       sphere(amount(330 * Math.sqrt(size)), 400 * size, (vx, vy, angle, i) =>
         spark(x, y, vx * random(0.55, 1), vy * random(0.55, 1) - 40 * unit, {
           color: pick(GOLDS), late: pick([GOLD, AMBER]), life: random(2.8, 4.6), size: random(1, 1.7),
@@ -774,264 +1197,58 @@
     // When (seconds), where (shares of the screen, on wide and on tall screens), what,
     // how big (share of the shorter side of the screen) and its colors.
     const ROCKETS = [
-      [RELEASE - 0.25, [0.5, 0.48], [0.5, 0.4], shell, 0.84, [GOLD, PINK, CYAN, VIOLET]],
-      [RELEASE + 0.9, [0.2, 0.36], [0.3, 0.2], shell, 0.56, [MAGENTA, GOLD]],
-      [RELEASE + 1.2, [0.8, 0.34], [0.68, 0.6], shell, 0.58, [CYAN, VIOLET]],
-      [RELEASE + 2.2, [0.5, 0.44], [0.5, 0.36], willow, 0.84],
-      [RELEASE + 2.7, [0.17, 0.4], [0.32, 0.6], willow, 0.6],
-      [RELEASE + 2.9, [0.83, 0.38], [0.68, 0.2], willow, 0.6],
+      [RELEASE + 0.05, [0.5, 0.36], [0.5, 0.38], shell, 0.64, [GOLD, PINK, CYAN, VIOLET]],
+      [RELEASE + 0.4, [0.2, 0.36], [0.3, 0.2], shell, 0.58, [MAGENTA, GOLD]],
+      [RELEASE + 0.65, [0.8, 0.34], [0.68, 0.6], shell, 0.6, [CYAN, VIOLET]],
+      [RELEASE + 1.6, [0.5, 0.44], [0.5, 0.36], willow, 0.84],
+      [RELEASE + 2.1, [0.17, 0.4], [0.32, 0.6], willow, 0.6],
+      [RELEASE + 2.3, [0.83, 0.38], [0.68, 0.2], willow, 0.6],
     ];
 
-    /* ----- The opening -----
-       A solid D fills the view. On click the camera pulls far back in one move: the
-       D turns out to be one character on a curved sheet of thousands, the sheet
-       rolls up into the bark of a stem, and the stem grows branches and catches fire.
-       Every character has a place in 3D and is written as real text at its size on
-       screen, so it is sharp at any distance. */
+    /* ----- The flower -----
+       createFlower draws it on its own canvas, seen through the same camera.
+       Without WebGL the show starts with the fireworks. */
     const SIGNS = "ABCDEFGHJKLMNPQRSTUVWXYZabdeghkmnqrstwxz0123456789#%&*+=<>/[]{}@$?";
-    const COLUMNS = 30; // characters around the foot of the stem
-    const signFont = (size) => `700 ${size}px "JetBrains Mono", ui-monospace, monospace`;
-    const mix = (from, to, share) => from + (to - from) * share;
+    const signFont = (size) => `500 ${size}px "JetBrains Mono", ui-monospace, monospace`;
     const smooth = (value) => clamp(value, 0, 1) ** 2 * (3 - 2 * clamp(value, 0, 1));
-    let glyphs = [], branches = [], stemSize = 1, macro = 100; // macro: how close the camera is before the click
-    let signSize = 3, foot = { x: 0, y: 0, z: 0 }; // foot: where the D sits on the stem
-    let glyphsSeen = 1, quiet = [], quietAge = 0; // quiet: boxes on screen where page text is
+    const flower = createFlower();
+    const burning = () => (clock - RELEASE + 0.25) * 1.7; // passes 2 when all of it has burned away
+    const inBloom = () => flower && clock >= 0 && burning() < 2;
 
-    const textBox = (element) => {
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      return range.getBoundingClientRect();
-    };
+    // From the flower's 3D space to the scene that the sparks fly in.
+    const toScene = ([x, y, z]) => ({ x: width / 2 + x, y: height * EYE - y, z });
+    const flowerHead = () => (flower ? toScene(flower.stage(Math.min(clock, RELEASE), time).tip) : { x: width / 2, y: height * 0.37, z: 0 });
 
-    // The stem: curves as [start, bend, end], in shares of its height, x from the middle and y upwards.
-    function growBranches() {
-      const curve = (points, thick, thin, from, to) => ({ // thick, thin: radius at both ends; from, to: when it grows
-        thick, thin, from, to,
-        at: (t) => [0, 1].map((i) => (1 - t) ** 2 * points[0][i] + 2 * (1 - t) * t * points[1][i] + t * t * points[2][i]),
-        along: (t) => [0, 1].map((i) => 2 * (1 - t) * (points[1][i] - points[0][i]) + 2 * t * (points[2][i] - points[1][i])),
-      });
-      const low = curve([[0.07, 0], [0.07, 0.24], [0, 0.48]], 0.024, 0.017, 0, 0), high = curve([[0, 0.48], [-0.07, 0.72], [-0.01, 1]], 0.017, 0.005, 0, 0);
-      const list = [low, high];
-      for (const [at, side, long] of [[0.2, -1, 0.44], [0.4, 1, 0.38], [0.62, -1, 0.27], [0.78, 1, 0.19]]) {
-        const [x, y] = at < 0.48 ? low.at(at / 0.48) : high.at((at - 0.48) / 0.52);
-        const branch = curve([[x, y], [x + side * long * 0.66, y + long * 0.1], [x + side * long * 0.86, y + long * 0.68]], 0.011, 0.004, at * 0.6, at * 0.6 + 0.5);
-        list.push(branch);
-        if (long < 0.25) continue;
-        // A twig that curls the other way, and a small one under it.
-        const [twigX, twigY] = branch.at(0.55), [lowX, lowY] = branch.at(0.36), twig = long * 0.46;
-        list.push(curve([[twigX, twigY], [twigX + side * twig * 0.1, twigY + twig * 0.6], [twigX - side * twig * 0.36, twigY + twig * 0.86]], 0.006, 0.003, at * 0.6 + 0.25, at * 0.6 + 0.6));
-        list.push(curve([[lowX, lowY], [lowX + side * twig * 0.7, lowY - twig * 0.1], [lowX + side * twig * 0.95, lowY + twig * 0.26]], 0.006, 0.003, at * 0.6 + 0.2, at * 0.6 + 0.55));
-      }
-      return list;
-    }
-
-    // From shares of the stem to places in the scene.
-    const stemPlace = ([x, y]) => [width / 2 + x * stemSize, height * 0.7 - y * stemSize];
-
-    function buildGlyphs() {
-      stemSize = Math.min(height * 0.5, width * 0.8);
-      branches = growBranches();
-      signSize = (branches[0].thick * stemSize * Math.PI * 2) / COLUMNS / 0.58;
-      const [x, y] = stemPlace(branches[0].at(0));
-      foot = { x, y, z: branches[0].thick * stemSize };
-      const capital = Math.min(height * 0.46, width * 0.8); // how tall the D is before the click
-      macro = capital / 0.73 / signSize;
-      if (clock < 0) camera.depth = Math.log(macro);
-      $("overlay-hint").style.top = `${height * EYE + capital / 2 + clamp(height * 0.1, 48, 84)}px`;
-
-      const gap = signSize * 0.66; // between rows
-      glyphs = [];
-      for (const branch of branches) {
-        const isTrunk = branch.to === 0;
-        let t = 0;
-        while (t < 1) {
-          const [sideX, sideY] = branch.along(t), long = Math.hypot(sideX, sideY);
-          const radius = mix(branch.thick, branch.thin, t) * stemSize;
-          const [x, y] = stemPlace(branch.at(t));
-          const around = Math.max(5, Math.round((radius * Math.PI * 2) / signSize / 0.58));
-          for (let i = 0; i < around; i++) {
-            const turn = (i / around) * Math.PI * 2 - (around % 2 ? Math.PI * (1 - 1 / around) : Math.PI);
-            const isD = branch === branches[0] && t === 0 && Math.abs(turn) < 0.01;
-            if (!isTrunk && Math.cos(turn) < 0) continue; // never seen
-            glyphs.push({
-              isD, isTrunk, branch, t, x, y, radius, turn, acrossX: sideY / long, acrossY: sideX / long,
-              lean: Math.atan2(sideX, sideY), sign: isD ? "D" : pick(SIGNS), next: random(0, 1.5),
-              looseX: random(-0.5, 0.5), looseY: random(-0.4, 0.4), looseZ: random(-3.2, 1.8),
-              light: random(0.62, 1), tone: Math.floor(random(0, 3)),
-              burnsAt: RELEASE + (isTrunk ? y : stemPlace(branch.at(0))[1]) / height * -0.5 + 0.35 + t * (isTrunk ? 0 : 0.2) + random(0, 0.25),
-            });
-          }
-          t += gap / (long * stemSize);
-        }
-      }
-    }
-
-    // How far the sheet has rolled up (1 is a round stem) and how far the camera looks up along it.
-    const rolled = () => mix(0.16, 1, smooth((clock - 0.85) / 1.15));
-    const tilt = () => 0.98 * smooth(clock / 0.6) * (1 - smooth((clock - 0.9) / 1.3));
-
-    // From a place in 3D to the screen: [x, y, size]. Close up the view is centered on the D;
-    // as the camera backs off it settles into the same view as the fireworks.
-    function project(x, y, z, look) {
-      const { zoom, yaw } = camera;
-      const sideways = (x - foot.x) * zoom, down = (y - foot.y) * zoom, near = (z - foot.z) * zoom;
-      const a = sideways * Math.cos(yaw) + near * Math.sin(yaw), depth = near * Math.cos(yaw) - sideways * Math.sin(yaw);
-      const b = down * look.cos - depth * look.sin, towards = depth * look.cos + down * look.sin;
-      const size = look.far / Math.max(look.far * 0.12, look.far - towards);
-      const c = look.offX + a * size, d = look.offY + b * size;
-      return [look.midX + c * look.rollCos - d * look.rollSin, look.midY + c * look.rollSin + d * look.rollCos, size];
-    }
-
-    function viewpoint() {
-      const settle = Math.min(camera.zoom, 1.35) * smooth((clock - 0.2) / 1.9), angle = tilt();
-      return {
-        cos: Math.cos(angle), sin: Math.sin(angle), far: Math.max(height, width * 0.7),
-        offX: (foot.x - width / 2) * settle, offY: (foot.y - height * EYE) * settle,
-        midX: width / 2 + camera.panX, midY: height * EYE + camera.panY,
-        rollCos: Math.cos(camera.roll), rollSin: Math.sin(camera.roll),
-      };
-    }
-
-    // A character of the stem turns into a spark that flies away from the stem.
-    function burn({ sign, x, y }) {
-      const angle = Math.atan2(y - height * 0.46, (x - width / 2) * 1.4) + random(-2, 2);
-      const goX = Math.cos(angle), goY = Math.sin(angle), drag = 2.4;
+    // A petal turns into a spark that shoots away from the middle of the flower.
+    function burst() {
+      const now = flower.stage(RELEASE, time), turn = random(0, Math.PI * 2);
+      const { x, y, z } = toScene(flower.petalAt(now, turn, random(0.1, 1)));
+      const head = toScene(now.tip), angle = Math.atan2(y - head.y, x - head.x) + random(-0.25, 0.25);
+      const goX = Math.cos(angle), goY = Math.sin(angle), drag = 2.2;
       // No faster than the distance to the edge of the screen allows.
       const roomX = (width / 2 - panLimit().x) / CLOSEST - Math.abs(x - width / 2) * 1.02 - 12;
       const roomY = goY < 0 ? y - height * EYE * (1 - 1 / CLOSEST) - height * 0.03 : height * EYE + (height * (1 - EYE)) / CLOSEST - y - height * 0.09;
-      const most = Math.min(450 * unit, (Math.max(0, roomX) / Math.abs(goX)) * drag, (Math.max(0, roomY) / Math.abs(goY)) * drag * 0.9);
-      const speed = most * Math.sqrt(random(0.04, 1)), color = pick([IVORY, GOLD, GOLD, PINK, VIOLET]);
+      const most = Math.min(760 * unit, (Math.max(0, roomX) / Math.abs(goX)) * drag, (Math.max(0, roomY) / Math.abs(goY)) * drag * 0.9);
+      const speed = most * Math.sqrt(random(0.1, 1)), color = pick([IVORY, GOLD, GOLD, GOLD, AMBER, PINK, MAGENTA]);
       spark(x, y, goX * speed, goY * speed - 30 * unit, {
-        sign: Math.random() < 0.5 ? sign : "", color, late: color, life: random(0.7, 1.5), size: 1.2, drag, gravity: 60, twinkle: 0.2,
+        z: z * 0.5, sign: Math.random() < 0.3 ? pick(SIGNS) : "", color, late: pick([GOLD, AMBER]), life: random(0.8, 1.7), size: random(1, 1.6), drag, gravity: 60, twinkle: 0.2,
       });
     }
 
-    function stepGlyphs(dt) {
-      if (clock < 0 || !glyphs.length) return;
-      const share = (240 * detail) / glyphs.length;
-      for (const glyph of glyphs) {
-        glyph.next -= dt;
-        if (glyph.next < 0 && !glyph.isD) {
-          glyph.sign = pick(SIGNS);
-          glyph.next = random(0.15, 1.4);
-        }
-        if (clock > glyph.burnsAt && Math.random() < share) burn(glyph);
-      }
-      if (clock > RELEASE - 0.5) glyphs = glyphs.filter((glyph) => clock <= glyph.burnsAt);
-    }
-
-    // Characters keep clear of the page text that sits on top of them.
-    function clearOfText(x, y) {
-      let clear = 1;
-      for (const { left, top, right, bottom } of quiet) {
-        const away = Math.max(left - x, x - right, top - y, y - bottom);
-        clear = Math.min(clear, clamp((away - 8) / 12, 0, 1));
-      }
-      return clear;
-    }
-
-    // How far a branch has grown, from 0 to 1.
-    const grown = ({ from, to }) => (to ? smooth((clock - 1.9 - from) / (to - from)) : 1);
-
-    // The stem grows no faster than the camera makes room for it.
-    const roomAbove = (look) => look.midY + look.offY - height * 0.05;
-
-    // A narrow glow along the stem.
-    function drawStemGlow(look) {
-      const light = smooth((clock - 1.5) / 1) * (1 - smooth((clock - RELEASE) / 0.35));
-      if (light <= 0) return;
-      context.lineCap = "butt";
-      context.lineJoin = "round";
-      context.strokeStyle = `rgb(${AMBER})`;
-      for (const branch of branches) {
-        let end = grown(branch);
-        if (!branch.to) { // both halves of the trunk, as far as they show
-          const [low, high] = [branch.at(0)[1], branch.at(1)[1]];
-          end = clamp((roomAbove(look) / camera.zoom / stemSize - 0.07 - low) / (high - low), 0, 1);
-        }
-        if (end <= 0) continue;
-        const line = new Path2D();
-        for (let i = 0; i <= 14; i++) line[i ? "lineTo" : "moveTo"](...project(...stemPlace(branch.at((i / 14) * end)), 0, look).slice(0, 2));
-        for (const [wider, strength] of [[13, 0.05], [7, 0.08], [3, 0.12]]) {
-          context.globalAlpha = strength * light;
-          context.lineWidth = (branch.thick + branch.thin) * stemSize * camera.zoom + wider * Math.max(0.7, unit);
-          context.stroke(line);
+    function stepFlower(dt) {
+      if (!inBloom()) return;
+      const heat = burning();
+      if (heat > 0.25 && heat < 1.15) for (let n = 560 * detail * dt; n > Math.random(); n--) burst();
+      // Golden pollen rises while the petals open. Some of it is characters.
+      const { petals } = flower.stage(clock, time);
+      if (petals > 0.25 && heat < 0.2) {
+        for (let n = 34 * petals * detail * dt; n > Math.random(); n--) {
+          const { x, y, z } = toScene(flower.petalAt(flower.stage(clock, time), random(0, Math.PI * 2), random(0.1, 1.05)));
+          spark(x, y, random(-26, 26) * unit, random(-46, -8) * unit, {
+            z, sign: Math.random() < 0.3 ? pick(SIGNS) : "", color: pick([IVORY, GOLD]), late: GOLD, life: random(0.9, 2), size: 0.9, drag: 0.5, gravity: -14, twinkle: 0.7,
+          });
         }
       }
-    }
-
-    function drawGlyphs(look) {
-      if (!glyphs.length) return;
-      if (quietAge-- <= 0) {
-        quietAge = 20;
-        quiet = [clock < 0.3 ? "overlay-hint" : "overlay-skip", "intro-status", "intro-timer"].map((id) => textBox($(id)));
-      }
-      const shown = smooth((clock - 0.16) / 0.42), curl = rolled(), loose = (1 - curl) * signSize * 1.2;
-      // White close up, warmer as the stem forms, and white-hot just before it bursts.
-      const warm = smooth((clock - 1.1) / 1.3);
-      const tones = [[255, 244, 224, 255, 196, 92], [250, 246, 238, 255, 214, 140], [235, 238, 246, 244, 158, 70]]
-        .map((c) => `rgb(${[0, 1, 2].map((i) => Math.round(mix(c[i], c[i + 3], warm))).join(" ")})`).concat("rgb(255 252 240)");
-      const view = Math.max(height, width * 0.8),
-        reach = mix(0.66 * view, roomAbove(look), smooth((clock - 0.8) / 0.6)), soft = mix(0.4 * view, 0.07 * height, warm);
-      const bySize = new Map(); // changing the font is slow, so characters of one size go together
-      let theD = null;
-      glyphsSeen = 0;
-      for (const glyph of glyphs) {
-        const { isD, isTrunk, radius, branch } = glyph;
-        if (isD) theD = glyph;
-        else if (shown <= 0) continue;
-        // On the trunk, the sheet is almost flat at first and then rolls up.
-        const bend = isTrunk ? curl : 1, facing = Math.cos(glyph.turn * bend);
-        if (facing < 0.06) continue;
-        let light = glyph.light;
-        if (!isTrunk) {
-          light *= clamp((grown(branch) - glyph.t) * 9, 0, 1);
-          if (light <= 0) continue;
-        }
-        const aside = (Math.sin(glyph.turn * bend) * radius) / bend;
-        const front = radius + ((facing - 1) * radius) / bend;
-        const loosen = isTrunk && !isD ? loose : 0;
-        const [x, y, size] = project(glyph.x + glyph.acrossX * aside + glyph.looseX * loosen, glyph.y + glyph.acrossY * aside + glyph.looseY * loosen, front + glyph.looseZ * loosen, look);
-        if (isD) { glyph.spot = [x, y, size]; glyphsSeen++; continue; }
-        const pixels = signSize * camera.zoom * size;
-        if (x < -pixels || y < -pixels || x > width + pixels || y > height + pixels) continue;
-        // Depth shading: dim at the turned-away sides and far along the sheet.
-        light *= (0.16 + 0.84 * facing ** 1.5) * clamp(size ** 1.4 * 1.3, 0.05, 1);
-        if (isTrunk) light *= shown * smooth((reach - Math.hypot(aside, glyph.y - foot.y) * camera.zoom) / soft);
-        if (pixels > 5) light *= clearOfText(x, y);
-        if (light < 0.03) continue;
-        glyphsSeen++;
-        const rounded = pixels < 20 ? Math.round(pixels * 2) / 2 : Math.round(pixels / 3) * 3;
-        if (!bySize.has(rounded)) bySize.set(rounded, []);
-        bySize.get(rounded).push([glyph.sign, x, y, light, clock > glyph.burnsAt - 0.22 ? 3 : glyph.tone, facing, glyph.lean]);
-      }
-      context.textAlign = "center";
-      context.textBaseline = "middle";
-      const sizes = [...bySize.keys()].sort((a, b) => a - b); // far to near
-      for (const pixels of sizes) {
-        context.font = signFont(pixels);
-        for (const [sign, x, y, light, tone, facing, lean] of bySize.get(pixels)) {
-          context.globalAlpha = light;
-          context.fillStyle = tones[tone];
-          if (pixels < 7) {
-            context.fillText(sign, x, y);
-            continue;
-          }
-          context.save();
-          context.translate(x, y);
-          context.rotate(lean * curl);
-          context.scale(Math.max(0.2, facing), 1);
-          context.fillText(sign, 0, 0);
-          context.restore();
-        }
-      }
-      if (!theD) return;
-      const [x, y, size] = theD.spot, pixels = signSize * camera.zoom * size;
-      context.globalAlpha = smooth(time * 1.6);
-      context.fillStyle = tones[1];
-      context.font = `800 ${pixels}px Inter, system-ui, sans-serif`;
-      context.textBaseline = "alphabetic";
-      context.fillText("D", x, y + pixels * 0.364); // half the height of a capital
     }
 
     // Characters that ride on sparks, and those among the sparks of the year.
@@ -1164,7 +1381,7 @@
         if (p.y < height * (1 + MARGIN) + 20) alive.push(p);
       }
       sparks = alive.concat(sparks);
-      stepGlyphs(dt);
+      stepFlower(dt);
       stepLetters(dt);
       stepCamera(dt);
     }
@@ -1220,15 +1437,23 @@
       context.fillStyle = "#000";
       context.fillRect(0, 0, width, height);
       showCounts();
-      if (glyphs.length) {
-        const look = viewpoint();
-        drawStemGlow(look);
-        drawGlyphs(look);
+      if (inBloom()) {
+        const { zoom, yaw, pitch, roll, panX, panY, side, rise } = camera;
+        flower.draw({
+          now: flower.stage(Math.min(clock, RELEASE), time), time, burn: Math.max(0, burning()), detail, zoom, yaw, pitch, roll,
+          middle: [panX, height * (0.5 - EYE) - panY], look: [side, rise],
+        });
+        context.drawImage(flower.canvas, 0, 0, width, height);
+        // Fade to black above the text at the bottom, so that it stays readable.
+        const shade = context.createLinearGradient(0, height - 150, 0, height - 96);
+        shade.addColorStop(0, "rgb(0 0 0 / 0)");
+        shade.addColorStop(1, "rgb(0 0 0 / 1)");
+        context.fillStyle = shade;
+        context.fillRect(0, height - 150, width, 150);
       }
-      if (camera.zoom > 2) return; // nothing burns yet
       context.save();
       // Zoom, sway and roll around the middle of the scene, then drift.
-      context.translate(width / 2 + camera.panX, height * EYE + camera.panY);
+      context.translate(width / 2 + camera.panX - camera.side * camera.zoom, height * EYE + camera.panY + camera.rise * camera.zoom);
       context.rotate(camera.roll);
       context.scale(camera.zoom * Math.cos(camera.yaw), camera.zoom * Math.cos(camera.pitch));
       context.translate(-width / 2, -height * EYE);
@@ -1247,13 +1472,13 @@
     function showCounts() {
       const whole = (number) => number.toLocaleString("en-US");
       const values = {
-        state: clock < 0 ? "ready" : clock < 1.5 ? "letters" : clock < RELEASE ? "growing" : clock < YEAR_AT ? "fireworks" : clock < YEAR_FORMED ? "forming" : clock < TITLE_AT ? INTRO_YEAR : "welcome",
-        rockets: `${rocketsSent}/${ROCKETS.length}`,
-        bursts: whole(burstsSeen),
+        state: clock < 0 ? "ready" : clock < 1.5 ? "sprouting" : clock < 2.8 ? "budding" : clock < 4.9 ? "blooming" : clock < RELEASE + 0.2 ? "in bloom"
+          : clock < YEAR_AT ? "fireworks" : clock < YEAR_FORMED ? "forming" : clock < TITLE_AT ? INTRO_YEAR : "welcome",
+        sunflowers: `${flower && clock >= 0 ? 1 : 0}/1`,
+        seeds: whole(inBloom() && burning() < 0.7 && clock > 0.95 ? flower.seeds : 0), // the ones being drawn
         particles: whole(sparks.length),
-        letters: whole((glyphs.length ? glyphsSeen : 0) + sparks.filter((p) => p.sign).length + letters.filter((letter) => letter.sign && letter.wait <= 0).length), // characters in the scene
-        zoom: `${camera.zoom.toFixed(2)}x`,
-        clock: `${time.toFixed(2).padStart(5, "0")}s`,
+        letters: whole(sparks.filter((p) => p.sign).length + letters.filter((letter) => letter.sign && letter.wait <= 0).length), // characters in the scene
+        clock: `${Math.max(0, clock).toFixed(2).padStart(5, "0")}s`,
       };
       for (const counter of counters) {
         const value = values[counter.dataset.count];
@@ -1291,14 +1516,14 @@
 
     addEventListener("resize", resize);
     document.addEventListener("visibilitychange", run);
-    document.fonts.load("800 100px Inter", INTRO_YEAR + "D").catch(() => {});
+    document.fonts.load("800 100px Inter", INTRO_YEAR).catch(() => {});
     document.fonts.load(signFont(12)).catch(() => {});
     resize();
     run();
 
     return {
       start() {
-        clock = 0;
+        clock = flower ? 0 : RELEASE - 0.3;
         const around = (x, y, count) => () => crackle(width * x, height * y, count, 210);
         cues = [
           ...ROCKETS.map(([at], number) => [at, () => launch(number)]),
@@ -1313,6 +1538,7 @@
       },
       stop() {
         stopped = true;
+        flower?.stop();
         cancelAnimationFrame(request);
         removeEventListener("resize", resize);
         document.removeEventListener("visibilitychange", run);
