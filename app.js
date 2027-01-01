@@ -547,17 +547,19 @@
   }
 
   /* ---------- Intro ----------
-     A small particle engine. Rockets climb and burst, golden rain falls, sparks
-     gather into the year, then fall away as the title fades in.
+     Starts very close to a letter D made of small characters. On click the camera
+     pulls back while the characters catch fire: parts of the D become rockets that
+     burst, golden rain falls, sparks gather into the year, then fall away as the
+     title fades in.
      Sparks are drawn onto "ink", a black layer that slowly fades, so everything
      that moves leaves a trail. A small copy of ink, added on top, is their glow.
-     A small camera zooms, drifts and sways around it. Only the canvas moves: all
-     text is HTML on top of it, and the numbers are read from the running show. */
+     Only the canvas moves with the camera: all page text is HTML on top of it, and
+     the numbers are read from the running show. */
   const INTRO_YEAR = "2027";
 
   function createIntro({ onTitle, onDone }) {
     // The show, in seconds from the click.
-    const YEAR_AT = 6.2;
+    const YEAR_AT = 6.7;
     const YEAR_FORMED = YEAR_AT + 1.5;
     const YEAR_ENDS = YEAR_FORMED + 2.5;
     const TITLE_AT = YEAR_ENDS + 1.5;
@@ -614,6 +616,7 @@
       }
       ink.drawImage(trails, ...inkArea());
       ink.lineCap = "round";
+      if (moved && clock < 0) buildGlyphs();
       if (moved && letters.length) {
         const spots = sampleYear();
         letters.forEach((letter, i) => Object.assign(letter, spots[i % spots.length]));
@@ -622,36 +625,42 @@
 
     /* ----- The camera ----- */
     const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-    const camera = { zoom: 1.08, speed: 0, yaw: 0, pitch: 0, panX: 0, panY: 0 };
+    const camera = { depth: Math.log(6.2), speed: 0, zoom: 6.2, yaw: 0, pitch: 0, roll: 0, panX: 0, panY: 0 };
 
-    // Close on the first rocket, back so that the big bursts fit, in between them closer again.
+    // The framing during the fireworks. launch() fits every burst into it.
+    const wideZoom = () => clamp(Math.min((width / 2 - 6) / (311 * unit), (height * EYE - 6) / (height * 0.1 + 311 * unit)), 0.83, 0.93);
+    const panLimit = () => ({ x: Math.min(width * 0.05, 70), y: height * 0.02 });
+
     function wantedZoom() {
-      if (clock < 0.7) return 1.08;
-      const burst = 311 * unit; // how far the big shell reaches
-      const wide = clamp(Math.min((width / 2 - 6) / burst, (height * EYE - 6) / (height * (EYE - 0.33) + burst)), 0.83, 0.93);
-      if (clock < 2.6) return wide;
-      if (clock < 3.5) return wide + 0.12;
-      if (clock < YEAR_AT - 0.4) return wide;
+      if (clock < 0) return MACRO * (1 + 0.02 * Math.sin(time * 0.8));
+      if (clock < 0.35) return MACRO * 1.14; // a short push in before the pull back
+      if (clock < YEAR_FORMED - 0.2) return wideZoom(); // until the last golden rain has come down
       if (clock < TITLE_AT) return 1 + 0.035 * Math.sin((clock - YEAR_AT) * 1.1);
       return 1.05;
     }
 
     function stepCamera(dt) {
-      // A critically damped spring: smooth in, smooth out, no overshoot.
-      const pull = 2.6;
-      camera.speed += (pull * pull * (wantedZoom() - camera.zoom) - 2 * pull * camera.speed) * dt;
-      camera.zoom += camera.speed * dt;
-      const reading = clock > YEAR_AT - 0.4; // steadier while the year is read
-      const calm = reading ? 0.45 : 1, ease = 1 - Math.exp(-1.8 * dt);
-      camera.yaw += (Math.sin(time * 0.6) * 0.26 * calm - camera.yaw) * ease;
-      camera.pitch += (Math.sin(time * 0.45 + 1) * 0.12 * calm - camera.pitch) * ease;
-      camera.panX += (Math.sin(time * 0.37) * 30 * unit * calm - camera.panX) * ease;
-      camera.panY += (Math.sin(time * 0.29 + 2) * 16 * unit * calm - camera.panY) * ease;
-      // Never past the margin of the scene, and the year always stays between the edges.
-      camera.zoom = clamp(camera.zoom, 0.82, 1.1);
-      const half = reading ? width * 0.41 * camera.zoom : 0;
-      const slack = Math.min(width / 2 - 6 - half, width * ((0.5 + MARGIN) * camera.zoom * Math.cos(camera.yaw) - 0.5));
-      camera.panX = clamp(camera.panX, -Math.max(0, slack), Math.max(0, slack));
+      // A critically damped spring on the logarithm of the zoom, so pulling back feels even all the way.
+      const pull = clock < 0 ? 2 : clock < 0.35 ? 7 : 3;
+      camera.speed += (pull * pull * (Math.log(wantedZoom()) - camera.depth) - 2 * pull * camera.speed) * dt;
+      camera.depth += camera.speed * dt;
+      camera.zoom = Math.exp(camera.depth);
+      // Calm over the D, a wide orbit around the fireworks, and steadier while the year is read.
+      const reading = clock > YEAR_AT - 0.4;
+      const open = clamp((2.2 - camera.zoom) / 1.2, 0, 1); // 0 close up, 1 when wide
+      const orbit = reading ? 0.3 : 0.3 + 0.7 * open, ease = 1 - Math.exp(-2.2 * dt);
+      const around = Math.max(0, clock) * 0.95, limit = panLimit();
+      const turn = clock < 0 ? Math.sin(time * 0.5) : Math.sin(around);
+      camera.yaw += (turn * 0.46 * orbit - camera.yaw) * ease;
+      camera.pitch += (Math.sin(time * 0.43 + 1) * 0.2 * orbit - camera.pitch) * ease;
+      camera.roll += (Math.sin(around * 0.8) * 0.04 * open * orbit - camera.roll) * ease;
+      const home = height * (0.5 - EYE) * (1 - open); // close up, the D sits around the start text
+      camera.panX += (turn * limit.x * open * orbit - camera.panX) * ease;
+      camera.panY += (home + Math.sin(time * 0.61 + 2) * limit.y * open * orbit - camera.panY) * (clock < 0 ? 1 : ease);
+      if (reading) { // the year always stays between the edges
+        const slack = Math.max(0, width / 2 - 6 - width * 0.41 * camera.zoom);
+        camera.panX = clamp(camera.panX, -slack, slack);
+      }
     }
 
     // Swaying turns every burst a little: sparks nearer to the viewer slide further than those behind.
@@ -680,9 +689,26 @@
       }
     }
 
-    function launch(x, y, burst) {
-      const ground = height * (1 + MARGIN); // out of sight, also when the camera is far back
-      const rise = ground - height * y;
+    // Fits a burst into the wide framing, wherever the camera is in its orbit:
+    // first a little smaller, then closer to the middle.
+    function fit(x, y, size) {
+      const zoom = wideZoom(), limit = panLimit(), edge = 8;
+      const reach = () => 350 * size * unit; // the furthest spark, its crackle and the sway included
+      const halfWide = (width / 2 - edge - limit.x - height * 0.014) / zoom;
+      const above = (height * EYE - edge - limit.y - width * 0.012) / zoom;
+      const smallest = size * 0.6;
+      let aside = Math.abs(x - 0.5) * width;
+      while (size > smallest && (aside + reach() > halfWide || reach() > above)) size *= 0.97;
+      aside = Math.max(0, Math.min(aside, halfWide - reach()));
+      return { x: width / 2 + Math.sign(x - 0.5) * aside, y: Math.max(height * y, height * EYE - above + reach()), size };
+    }
+
+    // Fires a rocket out of the D.
+    function launch(number) {
+      const [, shareX, shareY, kind, wanted, colors] = ROCKETS[number];
+      const { x, y, size } = fit(shareX, shareY, wanted);
+      const from = takeFromD(number, x, y);
+      const rise = Math.max(height * 0.06, from.y - y);
       const gravity = rise * 1.25, drag = 0.5;
       // Find the starting speed that runs out right at the target height.
       let low = 0, high = rise * 6;
@@ -695,20 +721,22 @@
         }
         if (climbed < rise) low = middle; else high = middle;
       }
-      const startX = x + random(-0.05, 0.05);
       rocketsSent++;
-      spark(startX * width, ground, ((x - startX) * width) / 1.1, -high, {
-        rocket: burst, life: 9, drag, gravity: gravity / unit, size: 2.4, color: IVORY, late: IVORY, twinkle: 0,
+      spark(from.x, from.y, (x - from.x) / 1.1, -high, {
+        rocket: (atX, atY) => kind(atX, atY, size, colors), life: 9, drag, gravity: gravity / unit, size: 2.4, color: IVORY, late: IVORY, twinkle: 0,
       });
     }
+
+    // Some sparks of every burst carry a character.
+    const riding = () => ({ sign: pick(SIGNS), signSize: cell * 1.3 });
 
     // The big round shell: gold heart, colored rim, and satellites that pop at the edge.
     function shell(x, y, size, colors) {
       burstsSeen++;
       const turn = random(0, Math.PI * 2);
-      sphere(amount(400 * size), 560 * size, (vx, vy, angle) => {
+      sphere(amount(400 * size), 560 * size, (vx, vy, angle, i) => {
         const sector = Math.floor(((angle + turn) / (Math.PI * 2)) * colors.length * 2 + random(-1, 1) + colors.length * 2);
-        spark(x, y, vx, vy, { color: colors[sector % colors.length], late: GOLD, life: random(1.5, 2.6), size: random(1.1, 1.8) });
+        spark(x, y, vx, vy, { color: colors[sector % colors.length], late: GOLD, life: random(1.5, 2.6), size: random(1.1, 1.8), ...(i % 6 ? {} : riding()) });
       });
       sphere(amount(190 * size), 300 * size, (vx, vy) =>
         spark(x, y, vx * random(0.4, 1), vy * random(0.4, 1), { color: pick(GOLDS), life: random(1.2, 2.2) }));
@@ -716,7 +744,7 @@
       for (let i = 0; i < satellites; i++) {
         const angle = turn + ((i + random(-0.2, 0.2)) / satellites) * Math.PI * 2;
         const speed = 620 * size * unit;
-        spark(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, { color: IVORY, size: 1.8, life: random(0.6, 1.05), twinkle: 0, pops: true });
+        spark(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, { color: IVORY, size: 1.8, life: random(0.6, 1.05), twinkle: 0, pops: size });
       }
     }
 
@@ -730,25 +758,178 @@
     // Golden rain: slow, heavy sparks that arch over and hang on the way down.
     function willow(x, y, size) {
       burstsSeen++;
-      sphere(amount(330 * size), 400 * size, (vx, vy) =>
+      sphere(amount(330 * size), 400 * size, (vx, vy, angle, i) =>
         spark(x, y, vx * random(0.55, 1), vy * random(0.55, 1) - 40 * unit, {
           color: pick(GOLDS), late: pick([GOLD, AMBER]), life: random(2.8, 4.6), size: random(1, 1.7),
-          drag: 1.15, gravity: 105, twinkle: 0.45, sheds: 1.3,
+          drag: 1.15, gravity: 105, twinkle: 0.45, sheds: 1.3, ...(i % 8 ? {} : riding()),
         }));
     }
 
     const ember = (x, y, options) => spark(x, y, random(-12, 12) * unit, random(0, 30) * unit,
       { color: pick([GOLD, AMBER]), late: EMBER, life: random(0.5, 1.4), size: 0.9, gravity: 70, twinkle: 0.8, ...options });
 
-    // When (seconds), where (shares of the screen) and what.
+    // When (seconds), where (shares of the screen), what, how big and its colors.
     const ROCKETS = [
-      [0, 0.5, 0.33, (x, y) => shell(x, y, 1, [ICE, ROSE, AMBER, EMERALD])],
-      [1.35, 0.24, 0.3, (x, y) => shell(x, y, 0.6, [ROSE, AMBER])],
-      [1.75, 0.77, 0.26, (x, y) => shell(x, y, 0.66, [ICE, EMERALD])],
-      [2.9, 0.5, 0.31, (x, y) => willow(x, y, 1.1)],
-      [3.4, 0.2, 0.26, (x, y) => willow(x, y, 0.75)],
-      [3.6, 0.8, 0.24, (x, y) => willow(x, y, 0.75)],
+      [0.5, 0.5, 0.33, shell, 1, [ICE, ROSE, AMBER, EMERALD]],
+      [1.85, 0.18, 0.3, shell, 0.6, [ROSE, AMBER]],
+      [2.25, 0.83, 0.26, shell, 0.66, [ICE, EMERALD]],
+      [3.4, 0.5, 0.31, willow, 1.1],
+      [3.9, 0.16, 0.26, willow, 0.75],
+      [4.1, 0.84, 0.24, willow, 0.75],
     ];
+
+    /* ----- The letter D -----
+       Built from small characters in a tight grid, among other shifting characters.
+       They are written as real text on every frame, through the camera, so they are
+       sharp at any zoom. After the click they catch fire and become the fireworks. */
+    const MACRO = 5; // how close the camera is before the click
+    const D_SIGNS = "DDDDDD7oM2027", SIGNS = "ABCEFGHJKLMNPQRSTUVWXYZ0123456789#%&*+=<>/[]{}@$?";
+    const signFont = (size) => `500 ${size}px "JetBrains Mono", ui-monospace, monospace`;
+    let glyphs = [], cell = 5, quiet = [], quietAge = 0; // quiet: boxes on screen where page text is
+
+    const textBox = (element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect();
+    };
+
+    function buildGlyphs() {
+      // Sizes as they look before the click. The inside of the D is wide enough for the start text.
+      const wide = Math.min(width * 0.9, Math.max(height * 0.66, textBox($("overlay-hint")).width * 1.6 + 30));
+      const tall = Math.min(height * 0.78, wide * 1.18);
+      const close = Math.min(wide, tall) / 22;
+      const columns = Math.round(wide / close), rows = Math.round(tall / close), stroke = width < 600 ? 3 : 4;
+      cell = close / MACRO;
+
+      // Inside a D with its edge moved in by "inset" cells.
+      const inD = (column, row, inset) => {
+        const left = -columns / 2 + inset, right = columns / 2 - 0.4 - inset, half = rows / 2 - inset;
+        const turn = -columns * 0.02; // where the bowl starts to curve
+        if (column < left || Math.abs(row) > half) return false;
+        return column < turn || ((column - turn) / (right - turn)) ** 2 + (row / half) ** 2 <= 1;
+      };
+      const acrossView = width / 2 / close, downView = height / 2 / close;
+      glyphs = [];
+      for (let row = -Math.ceil(downView * 1.5); row <= downView * 1.5; row++) {
+        for (let column = -Math.ceil(acrossView * 1.5); column <= acrossView * 1.5; column++) {
+          const isD = inD(column, row, 0) && !inD(column, row, stroke);
+          const far = Math.hypot(column / acrossView, row / downView);
+          const near = inD(column, row, -1.2); // a clear line around the D keeps its shape crisp
+          if (!isD && (near || Math.random() > 0.5 * Math.exp(-far * far * 0.9))) continue;
+          glyphs.push({
+            isD, x: width / 2 + column * cell, y: height * EYE + row * cell, z: isD ? 0 : random(-14, 6) * cell / 5,
+            sign: pick(isD ? D_SIGNS : SIGNS), next: random(0, 2),
+            color: isD ? mixTone((row / rows) + 0.5) : pick([ICE, ROSE, EMERALD, GOLD, AMBER]),
+            light: isD ? random(0.86, 1) : random(0.16, 0.5),
+            rocket: Math.floor(random(0, ROCKETS.length)), // the rocket that this part of the D becomes
+            burnsAt: isD ? Infinity : 0.5 + Math.min(1.5, far) * 0.8 + random(0, 0.35),
+          });
+        }
+      }
+    }
+
+    // The D runs from ivory at the top to gold at the bottom.
+    const mixTone = (share) => [255, 246 - 48 * share, 224 - 116 * share].map(Math.round).join(" ");
+
+    function burn(glyph, aimX, aimY) {
+      const { x, y, z, sign, color, isD } = glyph;
+      const angle = Math.atan2(y - height * EYE, x - width / 2) + random(-0.5, 0.5);
+      const speed = random(90, 420) * unit;
+      spark(x, y, Math.cos(angle) * speed + (aimX || 0), Math.sin(angle) * speed + (aimY || 0) - 40 * unit, {
+        z, sign, signSize: cell * 1.3, color: isD ? IVORY : color, late: isD ? GOLD : color, life: random(0.7, 1.5), size: 1.2, drag: 2, gravity: 90, twinkle: 0.2,
+      });
+    }
+
+    // Takes the part of the D that belongs to a rocket, lights it, and says where the rocket starts.
+    function takeFromD(number, towardsX, towardsY) {
+      const part = glyphs.filter((glyph) => glyph.isD && glyph.rocket === number);
+      const from = part.length ? pick(part) : { x: width / 2, y: height * EYE };
+      for (const glyph of part) {
+        glyph.burnsAt = clock + random(0, 0.35);
+        glyph.aimX = (towardsX - from.x) * 0.9;
+        glyph.aimY = (towardsY - from.y) * 0.9;
+      }
+      return from;
+    }
+
+    function stepGlyphs(dt) {
+      if (!glyphs.length) return;
+      for (const glyph of glyphs) {
+        glyph.next -= dt * (clock < 0 ? 1 : 5); // restless once clicked
+        if (glyph.next < 0) {
+          glyph.sign = pick(glyph.isD ? D_SIGNS : SIGNS);
+          glyph.next = glyph.isD ? random(0.8, 4) : random(0.2, 2.2);
+        }
+        if (clock > glyph.burnsAt) burn(glyph, glyph.aimX, glyph.aimY);
+      }
+      if (clock > 0) glyphs = glyphs.filter((glyph) => clock <= glyph.burnsAt);
+    }
+
+    // Characters keep clear of the page text that sits on top of them.
+    function clearOfText(x, y) {
+      let clear = 1;
+      for (const { left, top, right, bottom } of quiet) {
+        const away = Math.max(left - x, x - right, top - y, y - bottom);
+        clear = Math.min(clear, clamp((away - 8) / 12, 0, 1));
+      }
+      return clear;
+    }
+
+    function drawSigns() {
+      if (glyphs.length && quietAge-- <= 0) {
+        quietAge = 20;
+        quiet = [clock < 0.3 ? "overlay-hint" : "overlay-skip", "intro-status", "intro-timer"].map((id) => textBox($(id)));
+      }
+      const scaleX = camera.zoom * Math.cos(camera.yaw), scaleY = camera.zoom * Math.cos(camera.pitch);
+      const middleX = width / 2 + camera.panX, middleY = height * EYE + camera.panY, edge = cell * camera.zoom;
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.font = signFont(cell * 1.3);
+      for (const glyph of glyphs) {
+        const [x, y] = sway(glyph);
+        const screenX = middleX + (x - width / 2) * scaleX, screenY = middleY + (y - height * EYE) * scaleY;
+        if (screenX < -edge || screenY < -edge || screenX > width + edge || screenY > height + edge) continue;
+        const light = glyph.light * clearOfText(screenX, screenY) * clamp(time * 1.6 - (glyph.isD ? 0 : 0.5), 0, 1);
+        if (light < 0.02) continue;
+        context.globalAlpha = light;
+        context.fillStyle = `rgb(${glyph.color})`;
+        context.fillText(glyph.sign, x, y);
+      }
+      // Characters that ride on sparks, and those among the sparks of the year.
+      const full = 10 * Math.max(0.8, unit);
+      let sized = 0;
+      for (const p of sparks) {
+        if (!p.sign) continue;
+        const size = Math.round(p.signSize + (full - p.signSize) * Math.min(1, p.age * 1.2));
+        if (size !== sized) context.font = signFont(sized = size);
+        const [x, y] = sway(p), left = 1 - p.age / p.life;
+        context.globalAlpha = Math.min(1, left * 1.8);
+        context.fillStyle = `rgb(${left > 0.5 ? p.color : p.late})`;
+        context.fillText(p.sign, x, y);
+      }
+      context.font = signFont(full * 0.85);
+      for (const letter of letters) {
+        if (!letter.sign || letter.wait > 0) continue;
+        context.globalAlpha = Math.min(1, letter.age * 2.5) * Math.min(1, letter.life * 1.4);
+        context.fillStyle = `rgb(${letter.color})`;
+        context.fillText(letter.sign, letter.x, letter.y);
+      }
+    }
+
+    // Very close up, trails are drawn as fresh lines, because enlarged ink would look soft.
+    function drawCloseTrails(strength) {
+      context.lineCap = "round";
+      for (const p of sparks) {
+        const [x, y] = sway(p), left = 1 - p.age / p.life, back = Math.min(p.age, 0.09);
+        context.globalAlpha = clamp(left * 1.7, 0, 1) * strength;
+        context.strokeStyle = `rgb(${left > 0.5 ? p.color : p.late})`;
+        context.lineWidth = (p.size * Math.max(0.75, unit)) / Math.sqrt(camera.zoom);
+        context.beginPath();
+        context.moveTo(x - p.vx * back, y - p.vy * back);
+        context.lineTo(x, y);
+        context.stroke();
+      }
+    }
 
     /* ----- The year ----- */
     // Draws the year out of sight and returns an even spread of points inside it.
@@ -780,8 +961,8 @@
 
     // Each spark falls in with the rain, then a spring catches it at its place.
     function igniteYear() {
-      letters = sampleYear().map(({ homeX, homeY }) => ({
-        homeX, homeY,
+      letters = sampleYear().map(({ homeX, homeY }, i) => ({
+        homeX, homeY, sign: i % 7 ? "" : pick(SIGNS), // every seventh one is a character
         x: homeX + random(-50, 50) * unit, y: homeY - random(60, 330) * unit,
         vx: 0, vy: random(60, 130) * unit,
         wait: random(0, 0.75), age: 0, phase: random(0, 6.3), pace: random(3, 9),
@@ -852,13 +1033,14 @@
             continue;
           }
         } else if (p.age > p.life) {
-          if (p.pops) crackle(p.x, p.y);
+          if (p.pops) crackle(p.x, p.y, 26, 170 * Math.min(1, p.pops * 1.2));
           continue;
         }
         if (p.sheds && p.age > 0.7 && Math.random() < p.sheds * dt) ember(p.x, p.y, { z: p.z, life: random(0.3, 0.8) });
         if (p.y < height * (1 + MARGIN) + 20) alive.push(p);
       }
       sparks = alive.concat(sparks);
+      stepGlyphs(dt);
       stepLetters(dt);
       stepCamera(dt);
     }
@@ -900,7 +1082,7 @@
 
       ink.globalCompositeOperation = "source-over";
       for (const letter of letters) {
-        if (letter.wait > 0) continue;
+        if (letter.wait > 0 || letter.sign) continue;
         const shimmer = 0.62 + 0.38 * Math.sin(time * letter.pace + letter.phase);
         const glint = Math.random() < 0.012;
         ink.globalAlpha = Math.min(1, letter.age * 2.5) * Math.min(1, letter.life * 1.4) * (glint ? 1 : shimmer);
@@ -914,17 +1096,24 @@
       context.fillStyle = "#000";
       context.fillRect(0, 0, width, height);
       showCounts();
-      if (clock < 0) return;
       context.save();
-      // Zoom and sway around the middle of the scene, then drift.
+      // Zoom, sway and roll around the middle of the scene, then drift.
       context.translate(width / 2 + camera.panX, height * EYE + camera.panY);
+      context.rotate(camera.roll);
       context.scale(camera.zoom * Math.cos(camera.yaw), camera.zoom * Math.cos(camera.pitch));
       context.translate(-width / 2, -height * EYE);
-      context.globalCompositeOperation = "screen";
-      glow.drawImage(ink.canvas, ...inkArea());
-      context.drawImage(ink.canvas, ...inkArea());
-      context.globalAlpha = 0.55;
-      context.drawImage(glow.canvas, ...inkArea());
+      const inkShare = clamp((2 - camera.zoom) / 0.6, 0, 1);
+      if (inkShare > 0) {
+        context.globalCompositeOperation = "screen";
+        glow.drawImage(ink.canvas, ...inkArea());
+        context.globalAlpha = inkShare;
+        context.drawImage(ink.canvas, ...inkArea());
+        context.globalAlpha = 0.55 * inkShare;
+        context.drawImage(glow.canvas, ...inkArea());
+      }
+      context.globalCompositeOperation = "lighter";
+      if (inkShare < 1) drawCloseTrails(1 - inkShare);
+      drawSigns();
       context.restore();
     }
 
@@ -937,7 +1126,7 @@
         rockets: `${rocketsSent}/${ROCKETS.length}`,
         bursts: whole(burstsSeen),
         particles: whole(sparks.length),
-        letters: whole(letters.filter((letter) => letter.wait <= 0).length), // sparks that make up the year
+        letters: whole(glyphs.length + sparks.filter((p) => p.sign).length + letters.filter((letter) => letter.sign && letter.wait <= 0).length), // characters in the scene
         zoom: `${camera.zoom.toFixed(2)}x`,
         clock: `${time.toFixed(2).padStart(5, "0")}s`,
       };
@@ -978,6 +1167,8 @@
     addEventListener("resize", resize);
     document.addEventListener("visibilitychange", run);
     document.fonts.load("800 100px Inter", INTRO_YEAR).catch(() => {});
+    // The start text changes width when its font arrives, and the D is built around it.
+    document.fonts.load(signFont(12)).then(() => { if (clock < 0) buildGlyphs(); }, () => {});
     resize();
     run();
 
@@ -986,12 +1177,12 @@
         clock = 0;
         const around = (x, y, count) => () => crackle(width * x, height * y, count, 210);
         cues = [
-          ...ROCKETS.map(([at, x, y, burst]) => [at, () => launch(x, y, burst)]),
+          ...ROCKETS.map(([at], number) => [at, () => launch(number)]),
           [YEAR_AT, igniteYear],
-          [YEAR_FORMED - 0.2, around(0.16, 0.2, 34)],
-          [YEAR_FORMED + 0.5, around(0.85, 0.24, 34)],
+          [YEAR_FORMED - 0.2, around(0.2, 0.2, 34)],
+          [YEAR_FORMED + 0.5, around(0.8, 0.24, 34)],
           [YEAR_FORMED + 1.1, around(0.3, 0.76, 26)],
-          [YEAR_FORMED + 1.7, around(0.72, 0.15, 30)],
+          [YEAR_FORMED + 1.7, around(0.72, 0.2, 30)],
           [TITLE_AT, onTitle],
           [END, onDone],
         ];
