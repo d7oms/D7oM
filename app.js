@@ -28,6 +28,8 @@
     mail: "M3 5.5h18v13H3zM3.5 6.5 12 13l8.5-6.5",
     open: "M7 17 17 7M9 7h8v8",
     copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+    check: "M5 12.5l4.5 4.5L19 7.5",
+    list: "M4 6.5l1.5 1.5L8 5M4 16.5l1.5 1.5L8 15M12 7h8M12 17h8",
     close: "M6 6l12 12M18 6 6 18",
     music: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
     volume: "M4 9.5v5h3.5L12 19V5L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11",
@@ -151,6 +153,15 @@
   }
 
   /* ---------- Links & projects ---------- */
+  // Keeps a card's hover glow under the pointer.
+  function followPointer(card) {
+    card.addEventListener("pointermove", (event) => {
+      const box = card.getBoundingClientRect();
+      card.style.setProperty("--x", `${event.clientX - box.left}px`);
+      card.style.setProperty("--y", `${event.clientY - box.top}px`);
+    });
+  }
+
   function renderProjects(projects) {
     $("projects").append(...projects.map(({ title, description, icon: name, url, copy: copyText }) => {
       const arabic = isArabic(title);
@@ -181,13 +192,94 @@
         code.dir = "ltr";
         card.append(code);
       }
-      card.addEventListener("pointermove", (event) => {
-        const box = card.getBoundingClientRect();
-        card.style.setProperty("--x", `${event.clientX - box.left}px`);
-        card.style.setProperty("--y", `${event.clientY - box.top}px`);
-      });
+      followPointer(card);
       return el("li", "", card);
     }));
+  }
+
+  /* ---------- Checklist ----------
+     A wide card at the end of Links & Projects that opens the full list. */
+  function renderChecklist({ title, categories }) {
+    const dialog = $("checklist");
+    const panel = $("checklist-panel");
+    const search = $("checklist-search");
+    const count = ({ items, verb }) => `${items.filter((item) => item.done).length} / ${items.length} ${verb}`;
+    // Ignores case, accents and punctuation, so "fiance" finds "Fianc\u00e9".
+    const simplify = (text) => text.normalize("NFD").toLowerCase().replace(/['\u2019\u0300-\u036f]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+    let current = categories[0];
+
+    const counts = el("span", "mt-1 flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs text-neutral-400 tabular-nums",
+      ...categories.filter(({ items }) => items.length).map((category) => el("span", "", `${category.name} ${count(category)}`)));
+    const card = el("button", "card glow flex w-full cursor-pointer items-center gap-4 rounded-2xl p-5 text-start",
+      el("span", "text-neutral-300", icon("list", "icon size-6")),
+      el("span", "min-w-0 flex-1", el("span", "block font-medium text-white", `${title} Checklist`), counts));
+    card.type = "button";
+    card.setAttribute("aria-haspopup", "dialog");
+    followPointer(card);
+    $("projects").append(el("li", "wide", card));
+
+    function showItems() {
+      const query = simplify(search.value);
+      const rows = current.items
+        .map((item, index) => ({ ...item, number: index + 1 }))
+        .filter((item) => simplify(item.title).includes(query))
+        .map(({ title: name, done, number }) => {
+          const label = el("span", "min-w-0 flex-1", name);
+          label.dir = "auto";
+          const mark = el("span", done ? "check done" : "check", ...(done ? [icon("check")] : []));
+          return el("li", "flex items-start gap-3 py-2 text-sm leading-relaxed " + (done ? "text-neutral-200" : "text-neutral-400"),
+            el("span", "w-7 shrink-0 font-mono text-xs leading-[1.9] text-neutral-500 tabular-nums", String(number)),
+            label, mark, el("span", "sr-only", done ? "Done" : "Not done yet"));
+        });
+      $("checklist-items").replaceChildren(...rows);
+      $("checklist-empty").hidden = rows.length > 0;
+      $("checklist-empty").textContent = current.items.length ? "No matches." : "Nothing here yet.";
+      $("checklist-count").textContent = count(current);
+      panel.scrollTop = 0;
+    }
+
+    function select(category) {
+      current = category;
+      search.value = "";
+      search.disabled = !category.items.length;
+      tabs.forEach((tab, index) => {
+        const active = categories[index] === category;
+        tab.setAttribute("aria-selected", active);
+        tab.tabIndex = active ? 0 : -1;
+        if (active) panel.setAttribute("aria-labelledby", tab.id);
+      });
+      showItems();
+    }
+
+    const tabs = categories.map((category, index) => {
+      const tab = el("button", "checklist-tab", category.name);
+      tab.type = "button";
+      tab.id = `checklist-tab-${index}`;
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-controls", "checklist-panel");
+      tab.addEventListener("click", () => select(category));
+      return tab;
+    });
+    $("checklist-tabs").append(...tabs);
+    $("checklist-tabs").addEventListener("keydown", (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (!step) return;
+      const next = (categories.indexOf(current) + step + tabs.length) % tabs.length;
+      select(categories[next]);
+      tabs[next].focus();
+    });
+
+    $("checklist-title").textContent = title;
+    $("checklist-close").append(icon("close"));
+    $("checklist-close").addEventListener("click", () => dialog.close());
+    search.addEventListener("input", showItems);
+    card.addEventListener("click", () => {
+      document.body.classList.add("locked");
+      dialog.showModal();
+      select(categories[0]);
+    });
+    dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+    dialog.addEventListener("close", () => document.body.classList.remove("locked"));
   }
 
   /* ---------- Notes ---------- */
@@ -1621,10 +1713,11 @@
   }
 
   /* ---------- Start ---------- */
-  const { profile, overlay, socials, projects, notes, music } = SITE_DATA;
+  const { profile, overlay, socials, projects, checklist, notes, music } = SITE_DATA;
   renderProfile(profile);
   renderSocials(socials);
   renderProjects(projects);
+  if (checklist) renderChecklist(checklist);
   renderNotes(notes);
   const player = createPlayer(music);
   trackPlayerEdge();

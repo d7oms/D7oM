@@ -141,6 +141,7 @@ body.locked { overflow: hidden; }
    Overrides the Tailwind column classes on #projects in index.html. */
 #projects { grid-template-columns: 1fr; }
 @media (min-width: 640px) { #projects { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+#projects .wide { grid-column: 1 / -1; }
 
 /* ---------- Notes ---------- */
 .note-row { transition: background-color 0.2s; }
@@ -199,6 +200,39 @@ html { scroll-padding-bottom: 11rem; }
 #reader::backdrop { background: rgb(0 0 0 / 0.7); backdrop-filter: blur(6px); }
 #reader[open], #reader[open]::backdrop { animation: appear 0.25s ease; }
 @keyframes appear { from { opacity: 0; } }
+
+/* ---------- Checklist ----------
+   Fixed height, so only the list scrolls and switching tabs never resizes it. */
+#checklist {
+  width: min(38rem, calc(100vw - 2rem)); height: min(80dvh, 42rem); max-height: none;
+  margin: auto; padding: 0; overflow: hidden; flex-direction: column;
+  background: #111; color: inherit; border: 1px solid var(--line); border-radius: 1rem;
+}
+#checklist[open] { display: flex; }
+#checklist::backdrop { background: rgb(0 0 0 / 0.7); backdrop-filter: blur(6px); }
+#checklist[open], #checklist[open]::backdrop { animation: appear 0.25s ease; }
+#checklist-panel { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.2) transparent; }
+#checklist-panel:focus-visible { outline-offset: -3px; }
+#checklist-items li + li { border-top: 1px solid rgb(255 255 255 / 0.06); }
+
+.checklist-tab { margin-bottom: -1px; padding: 0.6rem 0; border-bottom: 1px solid transparent; color: #a3a3a3; font-size: 0.875rem; font-weight: 500; cursor: pointer; transition: color 0.2s; }
+.checklist-tab:hover { color: #fff; }
+.checklist-tab[aria-selected="true"] { color: #fff; border-color: #fff; }
+
+#checklist-search {
+  appearance: none; flex: 1; min-width: 0; padding: 0.45rem 0.8rem;
+  background: rgb(255 255 255 / 0.04); color: #fff; border: 1px solid var(--line); border-radius: 0.6rem;
+  font-size: 1rem; /* smaller makes iPhones zoom in */
+}
+#checklist-search::placeholder { color: #8a8a8a; }
+#checklist-search:focus { outline: none; border-color: rgb(255 255 255 / 0.5); }
+#checklist-search:disabled { opacity: 0.5; }
+@media (min-width: 640px) { #checklist-search { font-size: 0.875rem; } }
+
+.check { display: grid; place-items: center; flex-shrink: 0; width: 1.125rem; height: 1.125rem; margin-top: 0.15rem; border: 1px solid var(--line-strong); border-radius: 50%; }
+.check.done { background: #fff; border-color: #fff; color: var(--ink); }
+.check .icon { width: 0.75rem; height: 0.75rem; }
+.check .icon path { stroke-width: 2.6; }
 
 /* ---------- Toast ---------- */
 #toast {
